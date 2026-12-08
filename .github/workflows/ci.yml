@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  test:
+    name: Build · Unit · Queue · API · PWA · Android config
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (clean)
+        run: npm ci
+
+      - name: Run database migrations
+        run: npm run migrate
+
+      - name: Unit tests (migrations · stats · streaks · privacy · achievements)
+        run: npm run test:unit
+
+      - name: Offline queue tests (enqueue · dedupe · sums · parked)
+        run: npm run test:queue
+
+      - name: Production build
+        run: npm run build
+
+      - name: Validate PWA configuration
+        run: npm run validate:pwa
+
+      - name: Validate Android build configuration
+        run: npm run validate:android
+
+      - name: Start server (background)
+        run: |
+          set -euo pipefail
+          node server/index.js > server.log 2>&1 &
+          echo "SERVER_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Wait for server health
+        run: |
+          set -euo pipefail
+          healthy=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8787/api/health > /dev/null; then
+              healthy=1
+              echo "server healthy after ${i}s"
+              break
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "server process exited early:"
+              cat server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$healthy" -ne 1 ]; then
+            echo "server never became healthy within 30s:"
+            cat server.log
+            exit 1
+          fi
+
+      - name: API verification suite (22 checks)
+        run: npm run verify
+
+      - name: Counter integrity stress test (1 / 100 / 1000 · duplicates · concurrency)
+        run: npm run test:stress
+
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+            kill "$SERVER_PID"
+          fi
+          echo "--- server log tail ---"
+          if [ -f server.log ]; then
+            tail -n 50 server.log
+          else
+            echo "(no server.log produced)"
+          fi
+
+  android:
+    name: Android debug APK
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies (clean)
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync web assets into Android project
+        run: npx cap sync android
+
+      - name: Build debug APK (Gradle)
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Assert APK exists and is a real package
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          if [ ! -f "$APK" ]; then
+            echo "APK not produced at $APK"
+            exit 1
+          fi
+          # ZIP magic bytes — proves it is a real package, not a renamed file
+          magic=$(head -c 2 "$APK" | od -An -tx1 | tr -d ' \n')
+          if [ "$magic" != "504b" ]; then
+            echo "File is not a ZIP/APK (magic=$magic)"
+            exit 1
+          fi
+          echo "APK OK: $(du -h "$APK" | cut -f1)"
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: royal-istighfar-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

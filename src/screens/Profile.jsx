@@ -20,6 +20,7 @@ export default function Profile() {
   const [form, setForm] = useState({ displayName: '', nickname: '', privacyMode: 1 })
   const [saved, setSaved] = useState('')
   const [exportMsg, setExportMsg] = useState('')
+  const [goalDraft, setGoalDraft] = useState(String(prefs.dailyGoal || 1000))
 
   useEffect(() => {
     if (profile) {
@@ -30,6 +31,19 @@ export default function Profile() {
       })
     }
   }, [profile])
+
+  useEffect(() => {
+    setGoalDraft(String(prefs.dailyGoal || 1000))
+  }, [prefs.dailyGoal])
+
+  function commitGoal() {
+    const n = Number(goalDraft)
+    if (Number.isFinite(n) && n >= 1 && n <= 1000000) {
+      if (n !== prefs.dailyGoal) savePrefs({ dailyGoal: Math.round(n) })
+    } else {
+      setGoalDraft(String(prefs.dailyGoal || 1000)) // revert invalid draft
+    }
+  }
 
   async function submitProfile(e) {
     e.preventDefault()
@@ -155,14 +169,23 @@ export default function Profile() {
         <label className="field-label" htmlFor="p-goal">
           Daily goal
         </label>
+        {/* Local draft + save on blur/Enter: avoids a PUT per keystroke
+            and the transient goal=1 state while the field is empty. */}
         <input
           id="p-goal"
           className="field"
           type="number"
           min={1}
           max={1000000}
-          value={prefs.dailyGoal}
-          onChange={(e) => savePrefs({ dailyGoal: Number(e.target.value) })}
+          value={goalDraft}
+          onChange={(e) => setGoalDraft(e.target.value)}
+          onBlur={commitGoal}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitGoal()
+            }
+          }}
         />
 
         <Toggle

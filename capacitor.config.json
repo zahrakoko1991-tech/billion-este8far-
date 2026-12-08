@@ -1,0 +1,12 @@
+{
+  "appId": "com.zahrakoko.royalistighfar",
+  "appName": "ROYAL ISTIGHFAR",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#070709"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

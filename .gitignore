@@ -25,3 +25,21 @@ npm-debug.log*
 .env
 .env.*
 !.env.example
+
+# android build outputs & generated web assets
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/captures/
+android/app/src/main/assets/.capacitor*
+
+# signing material — NEVER commit
+android/keystore.jks
+android/keystore.properties
+*.jks
+*.keystore

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ROYAL ISTIGHFAR brand palette (referenced by AppTheme) -->
+    <color name="colorPrimary">#D4AF37</color>
+    <color name="colorPrimaryDark">#070709</color>
+    <color name="colorAccent">#D4AF37</color>
+    <!-- Launcher adaptive-icon background -->
+    <color name="ic_launcher_background">#070709</color>
+</resources>

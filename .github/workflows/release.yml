@@ -1,0 +1,116 @@
+name: Release APK (signed)
+
+# Manual, secrets-gated release build. This workflow REFUSES to publish
+# anything if signing secrets are missing — it never produces a
+# mislabeled "release" APK.
+#
+# Required GitHub Secrets (Settings → Secrets and variables → Actions):
+#   ANDROID_KEYSTORE_BASE64    base64 of your .jks/.keystore file
+#   ANDROID_KEYSTORE_PASSWORD  keystore password
+#   ANDROID_KEY_ALIAS          key alias
+#   ANDROID_KEY_PASSWORD       key password
+#
+# Generate a keystore locally (never commit it):
+#   keytool -genkey -v -keystore royal-istighfar.jks -keyalg RSA \
+#     -keysize 2048 -validity 10000 -alias royalistighfar
+
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    name: Signed release APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Require signing secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::missing secret ANDROID_KEYSTORE_BASE64"; missing=1; fi
+          if [ -z "$STORE_PASS" ]; then echo "::error::missing secret ANDROID_KEYSTORE_PASSWORD"; missing=1; fi
+          if [ -z "$KEY_ALIAS" ]; then echo "::error::missing secret ANDROID_KEY_ALIAS"; missing=1; fi
+          if [ -z "$KEY_PASS" ]; then echo "::error::missing secret ANDROID_KEY_PASSWORD"; missing=1; fi
+          if [ "$missing" -ne 0 ]; then
+            echo "Release signing is not configured. Add the secrets listed in"
+            echo ".github/workflows/release.yml and re-run. No APK was produced."
+            exit 1
+          fi
+
+      - name: Install dependencies (clean)
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync web assets into Android project
+        run: npx cap sync android
+
+      - name: Materialize keystore + signing config
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_B64" | base64 -d > android/keystore.jks
+          cat > android/keystore.properties <<EOF
+          storeFile=../keystore.jks
+          storePassword=$STORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          EOF
+          # Ensure the secret material never lands in git
+          echo "keystore.jks" >> android/.gitignore
+          echo "keystore.properties" >> android/.gitignore
+
+      - name: Build signed release APK (Gradle)
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Assert signed APK exists
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$APK" ]; then
+            echo "Release APK not produced at $APK"
+            exit 1
+          fi
+          magic=$(head -c 2 "$APK" | od -An -tx1 | tr -d ' \n')
+          if [ "$magic" != "504b" ]; then
+            echo "File is not a ZIP/APK (magic=$magic)"
+            exit 1
+          fi
+          echo "Signed release APK OK: $(du -h "$APK" | cut -f1)"
+
+      - name: Purge keystore material
+        if: always()
+        run: rm -f android/keystore.jks android/keystore.properties
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: royal-istighfar-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 90
