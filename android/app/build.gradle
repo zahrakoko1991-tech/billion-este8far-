@@ -13,6 +13,7 @@ if (keystorePropsFile.exists()) {
 
 android {
     namespace = "com.zahrakoko.royalistighfar"
+    compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.zahrakoko.royalistighfar"
         minSdkVersion rootProject.ext.minSdkVersion
