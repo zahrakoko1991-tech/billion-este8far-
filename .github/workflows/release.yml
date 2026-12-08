@@ -16,6 +16,10 @@ name: Release APK (signed)
 
 on:
   workflow_dispatch:
+  # Reusable so the registered CI workflow can invoke it on a manual
+  # dispatch before this file lands on the default branch (same secrets,
+  # same gates, same refusal behavior).
+  workflow_call:
 
 jobs:
   release:

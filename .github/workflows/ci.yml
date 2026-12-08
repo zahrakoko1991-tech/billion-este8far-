@@ -176,3 +176,38 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+  # ── Manual-dispatch-only jobs (never run on push/PR) ──────────
+  production-health:
+    name: Production HTTPS health (manual dispatch only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify production API URL over HTTPS
+        env:
+          URL: https://8787-ic9ihv6rcitpq7fihng03.e2b.app
+        run: |
+          set -euo pipefail
+          case "$URL" in
+            https://*) ;;
+            *) echo "::error::URL must be https://"; exit 1 ;;
+          esac
+          echo "Checking $URL"
+          curl -sS -o /dev/null --max-time 30 --retry 3 \
+            -w 'app shell: HTTP %{http_code} | TLS verify: %{ssl_verify_result} (0=valid)\n' \
+            "$URL/"
+          curl -sS -o /tmp/health.json --max-time 30 --retry 3 \
+            -w 'api health: HTTP %{http_code} | TLS verify: %{ssl_verify_result} (0=valid)\n' \
+            "$URL/api/health"
+          grep -q '"ok":true' /tmp/health.json || { echo "::error::health body: $(cat /tmp/health.json)"; exit 1; }
+          curl -sS -D - -o /dev/null --max-time 30 "$URL/api/health" > /tmp/hdrs
+          grep -qi '^x-frame-options: DENY' /tmp/hdrs || { echo "::error::missing XFO"; exit 1; }
+          grep -qi '^x-content-type-options: nosniff' /tmp/hdrs || { echo "::error::missing nosniff"; exit 1; }
+          grep -qi '^content-security-policy:' /tmp/hdrs || { echo "::error::missing CSP"; exit 1; }
+          echo "PASS: HTTPS reachable, certificate valid, health ok, security headers present."
+
+  signed-release:
+    name: Signed release via release.yml (manual dispatch only)
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
