@@ -199,10 +199,10 @@ jobs:
             -w 'app-shell http=%{http_code} tls_verify=%{ssl_verify_result}' "$URL/")
           echo "::notice::$SHELL_LINE"
           curl -sS -o /tmp/health.json --max-time 30 --retry 3 \
-            -w '::notice::api-health http=%{http_code} tls_verify=%{ssl_verify_result}\n' \
-            "$URL/api/health" | grep '^::notice::' || true
-          # The line above only forwards the -w notice; the body check below is
-          # the actual gate (a missing ok:true fails the job).
+            -w 'api-health http=%{http_code} tls_verify=%{ssl_verify_result}\n' \
+            "$URL/api/health" > /tmp/curl-w.txt
+          echo "::notice::$(cat /tmp/curl-w.txt)"
+          # The body check below is the actual gate (missing ok:true fails).
           grep -q '"ok":true' /tmp/health.json || { echo "::error::health body: $(cat /tmp/health.json)"; exit 1; }
           curl -sS -D - -o /dev/null --max-time 30 "$URL/api/health" > /tmp/hdrs
           grep -qi '^x-frame-options: DENY' /tmp/hdrs || { echo "::error::missing XFO"; exit 1; }
