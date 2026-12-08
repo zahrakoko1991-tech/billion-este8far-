@@ -7,11 +7,12 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:theme="@style/AppTheme">
-        <!-- usesCleartextTraffic: the app talks to a self-hosted HTTP API
-             (emulator loopback 10.0.2.2 or LAN). For a public HTTPS
-             deployment, remove this flag — see README "Android release". -->
+        <!-- usesCleartextTraffic is a manifest PLACEHOLDER:
+             debug builds  → true  (LAN/emulator HTTP API for development)
+             release builds → false (production API is HTTPS-only)
+             Set in android/app/build.gradle manifestPlaceholders. -->
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"

@@ -202,6 +202,59 @@ test('migrations seed the community goal exactly once', () => {
   assert.equal(Number(rows[0].value), 1_000_000_000)
 })
 
+// ── UTC day boundaries: no loss, no duplication ────────────────
+test('day buckets partition lifetime exactly (no loss, no double count)', () => {
+  const u = 'unit-user-partition'
+  // Scattered across the full 90-day window (window = today-89 … today)
+  const days = [0, 1, 2, 7, 30, 60, 75, 89]
+  let expected = 0
+  days.forEach((d, i) => {
+    const amt = (i + 1) * 3
+    expected += amt
+    insertTx(u, amt, dayMs(d))
+  })
+  const s = queries.userStats(u, 90)
+  const seriesSum = s.series.reduce((a, d) => a + d.total, 0)
+  assert.equal(s.lifetime, expected, 'lifetime = exact sum of every transaction')
+  assert.equal(seriesSum, expected, 'sum of daily buckets = lifetime (partition property)')
+  // daily window can never exceed lifetime
+  assert.ok(s.daily <= s.lifetime, 'daily <= lifetime invariant')
+})
+
+test('UTC midnight boundary: 23:59:59.999 vs 00:00:00.000 are separate days, both counted once', () => {
+  const u = 'unit-user-midnight'
+  const base = Date.UTC(2026, 5, 15, 0, 0, 0) // fixed date, independent of "now"
+  const justBefore = base - 1 // 2026-06-14T23:59:59.999Z
+  const justAfter = base // 2026-06-15T00:00:00.000Z
+  insertTx(u, 7, justBefore)
+  insertTx(u, 11, justAfter)
+
+  const rows = db
+    .prepare(
+      `SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch') AS day, amount
+       FROM transactions WHERE user_id = ? ORDER BY created_at`
+    )
+    .all(u)
+  assert.equal(rows.length, 2, 'both transactions stored')
+  assert.equal(rows[0].day, '2026-06-14', 'ms before UTC midnight → previous day')
+  assert.equal(rows[1].day, '2026-06-15', 'exactly UTC midnight → new day')
+  assert.equal(rows[0].amount + rows[1].amount, 18, 'lifetime counts each exactly once')
+  assert.notEqual(rows[0].day, rows[1].day, 'boundary splits days, never merges/drops')
+})
+
+test('achievements/exports remain monotonic: no negative or absurd values', () => {
+  const u = 'unit-user-invariant'
+  insertTx(u, 500, dayMs(0)) // max legal single amount
+  const s = queries.userStats(u, 30)
+  assert.ok(s.lifetime > 0 && Number.isFinite(s.lifetime))
+  assert.ok(s.daily >= 0 && s.daily <= s.lifetime)
+  assert.ok(s.currentStreak >= 0 && s.bestStreak >= s.currentStreak)
+  const c = queries.communityStats()
+  assert.ok(c.total >= 0 && c.goal === 1_000_000_000)
+  // this user's contribution can never exceed the global total
+  assert.ok(c.total >= s.lifetime, 'community >= individual invariant')
+})
+
 test('temp database is cleaned up', () => {
   db.close()
   fs.rmSync(tmp, { recursive: true, force: true })

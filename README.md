@@ -32,19 +32,22 @@ npm run dev
 
 | Command | What it proves | Needs server |
 |---|---|---|
-| `npm run test:unit` | migrations idempotence, schema CHECK constraints, daily/lifetime/streak math (UTC), community sums, server-side group privacy, achievements | no |
+| `npm run test:unit` | migrations idempotence, schema CHECK constraints, daily/lifetime/streak math (UTC), **day-bucket partition (no loss/duplication across UTC boundaries)**, community sums, server-side group privacy, achievements, monotonic invariants | no |
 | `npm run test:queue` | offline queue: enqueue, UUID dedupe, 1,000 rapid taps, sums, parked items, replay-safe removal, persistence | no |
 | `npm run build` + `npm run validate:pwa` | production build; manifest icons/viewport/service-worker/shell correctness | no |
-| `npm run validate:android` | Capacitor config, app id/name, minimal permissions, SDK levels, launcher/splash resources, brand colors | no |
-| `npm run verify` | **22 end-to-end API checks** incl. idempotent replay, validation, group authz, privacy labels | yes |
+| `npm run validate:android` | Capacitor config, app id/name, minimal permissions, SDK levels, launcher/splash resources, brand colors, **per-build cleartext control** | no |
+| `npm run verify` | **27 end-to-end API checks** incl. idempotent replay, validation, group authz, privacy labels, **CORS allowlist (native app yes / foreign origin no)**, `daily ≤ lifetime`, `community ≥ individual` | yes |
 | `npm run test:stress` | 1 tap · 100 concurrent taps · 1,000-item batch · duplicate replays · **5 simultaneous identical flushes** · 413 atomicity · exact final totals | yes |
+| `npm run test:offline` | **offline → reconnect → sync simulation** with the real queue module: 50 offline taps, exact flush, lost-response retry = 0 duplicates, queue survives reload, **uninstall/reinstall identity-wipe scenario** (old data intact + exportable, new identity starts at 0) | yes |
 
 ```bash
 npm test   # unit + queue + pwa + android validators (no server needed)
 ```
 
 Test data uses run-scoped identities and **cleans up after itself** —
-verification never contaminates real data.
+verification never contaminates real data. Full total across all seven
+suites: **153 checks (0 failures)** — regenerated live inside every CI
+release-kit build (`TEST_REPORT.md` in the artifact).
 
 ## Data safety: backup, restore, migrations
 
@@ -55,9 +58,18 @@ verification never contaminates real data.
 - **Backup**: `npm run backup` uses `VACUUM INTO` → a consistent snapshot
   *even while the server is running*, then verifies it with
   `PRAGMA integrity_check` and prints row counts. Output in `backups/`.
+- **Scheduled backup**: `npm run backup:schedule` runs verified backups on
+  an interval (`BACKUP_INTERVAL_MS`, default 6 h) with retention
+  (`BACKUP_KEEP`, default 14) and never prunes the newest verified
+  snapshot. On classic hosts, cron works too:
+  `0 */6 * * * cd /app && npm run backup >> backups/backup.log 2>&1`.
 - **Restore**: `npm run restore -- backups/<file>.db --force` verifies the
   backup first, then **moves the current DB aside** (`.pre-restore-<ts>`) —
   nothing is ever deleted.
+- **Restore drill (executed)**: seed known data → backup → add more →
+  full server restart (data survives) → stop server → restore → start →
+  totals return **exactly** to the snapshot state, then the drill data is
+  removed (live DB left at 0 rows).
 
 ### Deployment & storage persistence
 
@@ -204,16 +216,27 @@ The WebView loads bundled assets (works fully offline); API calls go to:
 
 1. `localStorage.ri_api_base` if set (runtime override), else
 2. `VITE_API_BASE` at build time, else
-3. `http://10.0.2.2:8787` — the Android **emulator's** host loopback.
+3. **the published HTTPS server** (`PRODUCTION_API_BASE` in
+   `src/lib/config.js`) — this is what the shipped APK uses, so the app
+   talks to the real backend, never to `10.0.2.2`.
 
-For a physical device on your LAN:
+For the Android **emulator** or a LAN device over plain HTTP:
 
 ```bash
-VITE_API_BASE=http://192.168.1.10:8787 npm run build && npx cap sync android
+VITE_API_BASE=http://10.0.2.2:8787 npm run build && npx cap sync android   # emulator
+VITE_API_BASE=http://192.168.1.10:8787 npm run build && npx cap sync android # LAN
 ```
 
-`android:usesCleartextTraffic="true"` exists so this HTTP LAN/emulator API
-works — **remove it when deploying against HTTPS**.
+HTTP API access in development is controlled **per build type**:
+`android:usesCleartextTraffic` is a manifest placeholder — `true` for
+`debug` builds, **`false` for `release` builds** (production is HTTPS-only),
+and `android.allowMixedContent` defaults to `false`. Flip
+`allowMixedContent` to `true` only for local HTTP experiments.
+
+The server also ships a strict CORS allowlist: `capacitor://localhost` /
+`https://localhost` (the native WebView origins) are allowed; every other
+web origin gets no `Access-Control-Allow-Origin` header, so foreign sites
+cannot drive the JSON API.
 
 ### Release signing (GitHub Secrets — never committed)
 
@@ -244,10 +267,15 @@ and never uploads an unsigned/mislabeled APK.
 
 - **`ci.yml`** (every push & PR): `npm ci` → migrate → unit tests → queue
   tests → production build → PWA validation → Android config validation →
-  start server (health-gated) → 22-check verification → counter stress test
-  → build debug APK (ZIP-magic verified) → upload artifact.
-  No step uses error suppression; a failed health poll or missing APK fails
-  the job.
+  start server (health-gated) → 27-check verification → counter stress
+  test → offline/reinstall simulation → build debug APK (ZIP-magic
+  verified) → **release-kit build** (re-runs all seven suites against a
+  fresh private server and embeds the results in `TEST_REPORT.md`) →
+  upload two artifacts: `royal-istighfar-release-kit`
+  (ZIP: APK + `TEST_REPORT.md` + `INSTALL.md` + `SHA256SUMS.txt`) and
+  `royal-istighfar-debug-apk` (the raw APK).
+  No step uses error suppression; a failed health poll, missing APK, or
+  any failing suite fails the job.
 - **`release.yml`** (manual): secrets-gated signed release build.
 
 ## Known limitations / roadmap

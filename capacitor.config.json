@@ -3,7 +3,7 @@
   "appName": "ROYAL ISTIGHFAR",
   "webDir": "dist",
   "android": {
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "backgroundColor": "#070709"
   },
   "server": {

@@ -40,7 +40,7 @@ ok(
 ok('application ID matches gradle build.gradle', (read(path.join(A, 'app/build.gradle')) || '').includes(`applicationId "${cap.appId}"`))
 ok('application name = ROYAL ISTIGHFAR', cap.appName === 'ROYAL ISTIGHFAR', cap.appName)
 ok('webDir = dist (the built PWA)', cap.webDir === 'dist', cap.webDir)
-ok('allowMixedContent enabled for LAN/emulator HTTP API', cap.android?.allowMixedContent === true)
+ok('allowMixedContent disabled (production HTTPS posture)', cap.android?.allowMixedContent === false)
 ok('background_color matches brand obsidian', cap.android?.backgroundColor === '#070709')
 
 // ── Project skeleton ───────────────────────────────────────────
@@ -63,7 +63,12 @@ ok('manifest declares INTERNET permission only', (() => {
   ok('permission list is minimal', extra.length === 0, `extra: ${extra.join(', ')}`)
   return perms.includes('android.permission.INTERNET')
 })())
-ok('cleartext traffic permitted (self-hosted HTTP API — documented)', manifest.includes('usesCleartextTraffic="true"'))
+ok('cleartext uses a manifest placeholder (per-build control)', manifest.includes('usesCleartextTraffic="${usesCleartextTraffic}"'))
+const gradleApp = read(path.join(A, 'app/build.gradle')) || ''
+ok('release build sets cleartext=false (HTTPS-only production)',
+  /release\s*\{[^}]*usesCleartextTraffic:\s*"false"/s.test(gradleApp))
+ok('debug build opts into cleartext (dev LAN/emulator HTTP)',
+  /debug\s*\{[^}]*usesCleartextTraffic:\s*"true"/s.test(gradleApp))
 ok('launcher activity exported', /android:name="\.MainActivity"[\s\S]*?android:exported="true"/.test(manifest))
 ok('label references @string/app_name', manifest.includes('android:label="@string/app_name"'))
 

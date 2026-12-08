@@ -156,6 +156,19 @@ jobs:
           fi
           echo "APK OK: $(du -h "$APK" | cut -f1)"
 
+      - name: Prepare release kit (APK + REAL test report + checksums)
+        run: |
+          set -euo pipefail
+          node scripts/prepare-kit.mjs --apk android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload release kit (APK + TEST_REPORT + INSTALL + SHA256SUMS)
+        uses: actions/upload-artifact@v7
+        with:
+          name: royal-istighfar-release-kit
+          path: royal-istighfar-release-kit.zip
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v7
         with:

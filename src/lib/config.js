@@ -1,13 +1,22 @@
 // Runtime API base resolution.
 //
-// - Web (same-origin deploy): '' → all requests go to the origin that
-//   served the app (works behind any reverse proxy, no CORS).
-// - Android / Capacitor WebView: relative '/api/...' would resolve inside
-//   the capacitor:// or https://localhost scheme and fail, so we default
-//   to the Android emulator's host-loopback (10.0.2.2) and allow overrides:
-//     · build-time:  VITE_API_BASE=http://192.168.1.10:8787 npm run build
-//     · runtime:     localStorage.setItem('ri_api_base', 'http://…:8787')
-// - Never hardcode a production hostname — deployment-agnostic by design.
+// Priority:
+//   1. localStorage 'ri_api_base'      — runtime override (power users)
+//   2. VITE_API_BASE                   — build-time override (own deployment)
+//   3. Production default (Capacitor)  — the PUBLISHED HTTPS server, so the
+//      Android APK talks to the real backend, NOT the emulator loopback.
+//   4. '' (same-origin)                — web/PWA served by the same host
+//
+// The published endpoint below is the HTTPS origin this app is deployed on
+// (UI + API share one origin). For your own deployment, rebuild with:
+//   VITE_API_BASE=https://api.your-domain.example npm run build
+// Emulator / LAN development over plain HTTP:
+//   VITE_API_BASE=http://10.0.2.2:8787 npm run build   (emulator)
+//   VITE_API_BASE=http://192.168.x.x:8787 npm run build (LAN device)
+//   (also requires android.allowMixedContent=true — see README)
+
+/** Published HTTPS server for this deployment (UI + API, one origin). */
+export const PRODUCTION_API_BASE = 'https://8787-ic9ihv6rcitpq7fihng03.e2b.app'
 
 function normalize(base) {
   return String(base || '').replace(/\/+$/, '')
@@ -25,8 +34,8 @@ function detectApiBase() {
   const isCapacitor =
     typeof window !== 'undefined' &&
     (window.Capacitor !== undefined || window.location.protocol === 'capacitor:')
-  if (isCapacitor) return 'http://10.0.2.2:8787' // Android emulator → host machine
-  return ''
+  if (isCapacitor) return PRODUCTION_API_BASE
+  return '' // same-origin web/PWA
 }
 
 export const API_BASE = detectApiBase()

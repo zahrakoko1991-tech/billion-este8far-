@@ -26,6 +26,10 @@ npm-debug.log*
 .env.*
 !.env.example
 
+# release-kit working output (CI-built, never committed)
+dist-kit/
+royal-istighfar-release-kit.zip
+
 # android build outputs & generated web assets
 android/.gradle/
 android/build/

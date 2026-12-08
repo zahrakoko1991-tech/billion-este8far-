@@ -75,9 +75,41 @@ async function main() {
   const createdGroups = []
 
   try {
-    // 1. Health
-    const health = await call('GET', '/api/health')
-    ok('health endpoint responds', health.status === 200 && health.json?.ok === true)
+  // 1. Health
+  const health = await call('GET', '/api/health')
+  ok('health endpoint responds', health.status === 200 && health.json?.ok === true)
+
+  // 1b. CORS: native app shells may call the API; foreign web origins may not
+  const preNative = await fetch(`${BASE}/api/health`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'capacitor://localhost',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type'
+    }
+  })
+  ok(
+    'CORS preflight from Android WebView origin allowed (204 + ACAO)',
+    preNative.status === 204 && preNative.headers.get('access-control-allow-origin') === 'capacitor://localhost',
+    `status=${preNative.status} acao=${preNative.headers.get('access-control-allow-origin')}`
+  )
+  const preHttpsLocal = await fetch(`${BASE}/api/health`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://localhost', 'Access-Control-Request-Method': 'GET' }
+  })
+  ok(
+    'CORS preflight from https://localhost (Capacitor androidScheme) allowed',
+    preHttpsLocal.status === 204 && preHttpsLocal.headers.get('access-control-allow-origin') === 'https://localhost'
+  )
+  const preEvil = await fetch(`${BASE}/api/health`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' }
+  })
+  ok(
+    'CORS preflight from a foreign origin gets NO allow-origin header',
+    preEvil.headers.get('access-control-allow-origin') === null,
+    `acao=${preEvil.headers.get('access-control-allow-origin')}`
+  )
 
     // 2. Bootstrap
     const boot = await call('GET', `/api/bootstrap?userId=${USER_A}`)
@@ -144,13 +176,17 @@ async function main() {
     })
     ok('malicious userId rejected (400)', badUser.status === 400)
 
-    // 6. Stats consistency: USER_A = 7 + 3 + 5 = 15 (group tx comes later)
-    const stats = await call('GET', `/api/stats?userId=${USER_A}`)
-    ok(
-      'lifetime equals sum of applied increments (15)',
-      stats.json?.lifetime === 15 && stats.json?.daily === 15,
-      JSON.stringify({ daily: stats.json?.daily, lifetime: stats.json?.lifetime })
-    )
+  // 6. Stats consistency: USER_A = 7 + 3 + 5 = 15 (group tx comes later)
+  const stats = await call('GET', `/api/stats?userId=${USER_A}`)
+  ok(
+    'lifetime equals sum of applied increments (15)',
+    stats.json?.lifetime === 15 && stats.json?.daily === 15,
+    JSON.stringify({ daily: stats.json?.daily, lifetime: stats.json?.lifetime })
+  )
+  ok(
+    'invariant: daily <= lifetime (no phantom daily counts)',
+    stats.json?.daily <= stats.json?.lifetime
+  )
 
     // 7. Group flow: create → invite code → other user joins → contributions
     const g = await call('POST', '/api/groups', {
@@ -243,6 +279,11 @@ async function main() {
       'community totals are real sums (>= 37)',
       comm.json?.total >= 37 && comm.json?.goal === 1_000_000_000,
       JSON.stringify(comm.json?.total)
+    )
+    ok(
+      'invariant: community total >= this user\'s lifetime (individual ⊆ global)',
+      comm.json?.total >= stats.json?.lifetime,
+      JSON.stringify({ community: comm.json?.total, user: stats.json?.lifetime })
     )
 
     // 12. Export: USER_A has 7, 3, 5, 11 → 4 transactions

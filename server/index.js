@@ -63,6 +63,36 @@ app.use((req, res, next) => {
   next()
 })
 
+// ── CORS: minimal allowlist for the native app shells ─────────
+// Web/PWA is same-origin (no CORS needed). The Android/iOS WebView loads
+// bundled assets from its own scheme (capacitor://localhost or
+// https://localhost) and must be allowed to call this API — but NO other
+// web origin may, so a malicious site cannot drive JSON POSTs (those
+// require a successful preflight, which we refuse for unknown origins).
+const NATIVE_ORIGINS = new Set([
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+  'http://127.0.0.1',
+  'null' // some WebView contexts send Origin: null
+])
+for (const o of (process.env.ALLOWED_APP_ORIGINS || '').split(',')) {
+  const v = o.trim()
+  if (v) NATIVE_ORIGINS.add(v)
+}
+app.use((req, res, next) => {
+  const origin = req.headers.origin
+  if (origin && NATIVE_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Vary', 'Origin')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'content-type')
+    res.setHeader('Access-Control-Max-Age', '600')
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204)
+  return next()
+})
+
 app.use(express.json({ limit: '256kb' }))
 
 // ── boot: migrate, then open ──────────────────────────────────
