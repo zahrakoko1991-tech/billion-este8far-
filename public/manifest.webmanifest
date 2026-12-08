@@ -1,0 +1,35 @@
+{
+  "name": "ROYAL ISTIGHFAR",
+  "short_name": "Royal Istighfar",
+  "description": "A private, offline-first Istighfar counter toward the collective One Billion goal.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070709",
+  "theme_color": "#070709",
+  "lang": "en",
+  "dir": "auto",
+  "categories": ["lifestyle", "education", "utilities"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Count Istighfar",
+      "url": "/?shortcut=counter",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Digital Sebha",
+      "url": "/#/sebha",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ]
+}

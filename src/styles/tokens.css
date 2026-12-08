@@ -1,0 +1,93 @@
+/* ═══════════════════════════════════════════════════════════════
+   ROYAL ISTIGHFAR — Design tokens
+   Black Onyx & Champagne Gold · royal Islamic luxury
+   ═══════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Primary canvas ── */
+  --canvas: #070709;
+  --canvas-deep: #040405;
+
+  /* ── Elevated surfaces (charcoal range) ── */
+  --surface-1: #101115;
+  --surface-2: #16181e;
+  --surface-3: #1c1f26;
+  --surface-glass: rgba(16, 17, 21, 0.82);
+
+  /* ── Metallic champagne gold (multi-stop for brushed metal) ── */
+  --gold-1: #e6c775; /* highlight */
+  --gold-2: #d4af37; /* core */
+  --gold-3: #c5a059; /* shadowed */
+  --gold-4: #8a7433; /* deep engraving */
+  --gold-line: rgba(212, 175, 55, 0.16);
+  --gold-line-soft: rgba(212, 175, 55, 0.09);
+  --gold-glow: rgba(212, 175, 55, 0.22);
+
+  --metal: linear-gradient(
+    135deg,
+    #e6c775 0%,
+    #d4af37 22%,
+    #8a7433 44%,
+    #e6c775 58%,
+    #c5a059 78%,
+    #e6c775 100%
+  );
+  --metal-text: linear-gradient(120deg, #e6c775 0%, #d4af37 45%, #c5a059 70%, #e6c775 100%);
+
+  /* ── Typography colors ── */
+  --ivory: #f4f0e8;
+  --sand: #9a958c;
+  --sand-dim: #6f6b63;
+
+  /* ── Spiritual accent ── */
+  --emerald: #0d3b2e;
+  --emerald-2: #145340;
+  --emerald-bright: #2f8f6f;
+
+  /* ── Status ── */
+  --danger: #b4553f;
+
+  /* ── Type families ── */
+  --font-arabic: 'Amiri', 'Scheherazade New', 'Traditional Arabic', serif;
+  --font-display: 'Cormorant Garamond', 'Georgia', serif;
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* ── Radii & elevation ── */
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 30px;
+  --shadow-card: 0 30px 60px -32px rgba(0, 0, 0, 0.95),
+    0 8px 24px -12px rgba(0, 0, 0, 0.7);
+  --shadow-lift: 0 40px 80px -36px rgba(0, 0, 0, 1);
+  --bevel-in: inset 0 1px 0 rgba(230, 199, 117, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+  --bevel-deep: inset 0 2px 6px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(230, 199, 117, 0.07);
+
+  /* ── Spacing rhythm ── */
+  --space-1: 6px;
+  --space-2: 12px;
+  --space-3: 18px;
+  --space-4: 26px;
+  --space-5: 38px;
+
+  /* ── Safe areas (notched devices) ── */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+
+  /* ── Lattice: 8-point star geometric pattern @ 4% opacity ── */
+  --lattice: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23D4AF37' stroke-width='0.75' opacity='0.5'%3E%3Cpath d='M36 4l8 12 14 4-6 13 2 14-14-4-14 4 2-14-6-13 14-4z'/%3E%3Crect x='18' y='18' width='36' height='36' transform='rotate(45 36 36)'/%3E%3Crect x='18' y='18' width='36' height='36'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
