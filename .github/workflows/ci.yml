@@ -156,7 +156,7 @@ jobs:
           echo "APK OK: $(du -h "$APK" | cut -f1)"
 
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: royal-istighfar-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk

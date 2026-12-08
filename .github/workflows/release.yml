@@ -108,7 +108,7 @@ jobs:
         run: rm -f android/keystore.jks android/keystore.properties
 
       - name: Upload release APK artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: royal-istighfar-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
