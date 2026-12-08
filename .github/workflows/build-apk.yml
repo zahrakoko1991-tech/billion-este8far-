@@ -1,0 +1,71 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '.github/workflows/**'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Prepare web build directory
+        run: |
+          if [ -f "package.json" ]; then
+            npm install
+            npm run build || true
+          fi
+
+          mkdir -p web_build
+          if [ -d "dist" ]; then
+            cp -r dist/* web_build/
+          elif [ -d "out" ]; then
+            cp -r out/* web_build/
+          elif [ -d "build" ]; then
+            cp -r build/* web_build/
+          else
+            [ -f "index.html" ] && cp index.html web_build/
+            [ -d "public" ] && cp -r public/* web_build/ 2>/dev/null || true
+            [ -d "src" ] && cp -r src web_build/ 2>/dev/null || true
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Initialize Capacitor and Android project
+        run: |
+          if [ ! -f "package.json" ]; then
+            npm init -y
+          fi
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "Billion Este8far" "com.billion.este8far" --web-dir=web_build
+          npx cap add android
+          npx cap copy android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
