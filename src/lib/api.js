@@ -1,8 +1,11 @@
-// Thin typed-by-convention API client. Same-origin only (no CORS knobs),
-// errors carry `.status` so the sync layer can distinguish retryable
-// (network/429/5xx) from permanent (4xx validation) failures.
+import { API_BASE } from './config'
+
+// Thin typed-by-convention API client. Errors carry `.status` so the sync
+// layer can distinguish retryable (network/429/5xx) from permanent (4xx
+// validation) failures. API_BASE is '' for same-origin web deploys and an
+// explicit origin inside the Android WebView (see config.js).
 async function request(path, opts = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(API_BASE + path, {
     ...opts,
     headers: opts.body ? { 'content-type': 'application/json' } : undefined
   })
@@ -62,5 +65,5 @@ export const api = {
       body: '{}'
     }),
 
-  exportUrl: (userId) => `/api/export?userId=${encodeURIComponent(userId)}`
+  exportUrl: (userId) => `${API_BASE}/api/export?userId=${encodeURIComponent(userId)}`
 }

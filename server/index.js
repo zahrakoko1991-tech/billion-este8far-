@@ -21,6 +21,78 @@ import {
 const PORT = Number(process.env.PORT || 8787)
 const app = express()
 app.disable('x-powered-by')
+
+// ── Security headers ──────────────────────────────────────────
+// Same-origin app: no framing, no sniffing, strict CSP for the shell,
+// and a maximally restrictive CSP on API responses (JSON only).
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader(
+    'Permissions-Policy',
+    'geolocation=(), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()'
+  )
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    )
+  } else {
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob:",
+        "connect-src 'self'",
+        "manifest-src 'self'",
+        "worker-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'"
+      ].join('; ')
+    )
+  }
+  next()
+})
+
+// ── CORS: minimal allowlist for the native app shells ─────────
+// Web/PWA is same-origin (no CORS needed). The Android/iOS WebView loads
+// bundled assets from its own scheme (capacitor://localhost or
+// https://localhost) and must be allowed to call this API — but NO other
+// web origin may, so a malicious site cannot drive JSON POSTs (those
+// require a successful preflight, which we refuse for unknown origins).
+const NATIVE_ORIGINS = new Set([
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+  'http://127.0.0.1',
+  'null' // some WebView contexts send Origin: null
+])
+for (const o of (process.env.ALLOWED_APP_ORIGINS || '').split(',')) {
+  const v = o.trim()
+  if (v) NATIVE_ORIGINS.add(v)
+}
+app.use((req, res, next) => {
+  const origin = req.headers.origin
+  if (origin && NATIVE_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Vary', 'Origin')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'content-type')
+    res.setHeader('Access-Control-Max-Age', '600')
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204)
+  return next()
+})
+
 app.use(express.json({ limit: '256kb' }))
 
 // ── boot: migrate, then open ──────────────────────────────────
@@ -54,19 +126,27 @@ function clampInt(v, min, max, fallback) {
   return Math.min(max, Math.max(min, n))
 }
 
-// ── simple per-user rate limit (items / minute) ───────────────
+// ── simple per-user rate limit (items / minute, per bucket) ───
+// Buckets are pruned so an attacker cycling userIds cannot grow memory.
 const rateBuckets = new Map()
-function rateLimit(userId, n) {
+function rateLimit(userId, n, bucket = 'inc', max = 3000) {
+  const key = `${bucket}:${userId}`
   const now = Date.now()
-  const b = rateBuckets.get(userId) || { start: now, count: 0 }
+  const b = rateBuckets.get(key) || { start: now, count: 0 }
   if (now - b.start > 60_000) {
     b.start = now
     b.count = 0
   }
   b.count += n
-  rateBuckets.set(userId, b)
-  return b.count <= 3000
+  rateBuckets.set(key, b)
+  return b.count <= max
 }
+setInterval(() => {
+  const now = Date.now()
+  for (const [key, b] of rateBuckets) {
+    if (now - b.start > 120_000) rateBuckets.delete(key)
+  }
+}, 60_000).unref?.()
 
 // ── helpers ───────────────────────────────────────────────────
 function requireUser(req, res) {
@@ -155,7 +235,12 @@ app.post('/api/increments', (req, res) => {
   const items = req.body?.items
   if (!Array.isArray(items) || items.length === 0) return bad(res, 'items must be a non-empty array')
   if (items.length > 1000) return bad(res, 'Batch too large (max 1000)', 413)
-  if (!rateLimit(userId, items.length)) return bad(res, 'Rate limit exceeded', 429)
+  // Two ceilings: total items/min (a week-long offline queue must be able
+  // to drain: 12k items ≈ 12 full batches/min) and request/min (anti-flood).
+  // These guard the server against overload; Sybil fraud is bounded by
+  // authentication, which is a documented roadmap item — not by rate limits.
+  if (!rateLimit(userId, items.length, 'inc', 12_000)) return bad(res, 'Rate limit exceeded', 429)
+  if (!rateLimit(userId, 1, 'inc-req', 300)) return bad(res, 'Rate limit exceeded', 429)
 
   ensureUser(userId)
 
@@ -390,6 +475,7 @@ app.post('/api/groups/:id/leave', (req, res) => {
 app.get('/api/export', (req, res) => {
   const userId = requireUser(req, res)
   if (!userId) return
+  if (!rateLimit(userId, 6, 'exp', 12)) return bad(res, 'Rate limit exceeded', 429)
   const profile = db
     .prepare('SELECT id, display_name, nickname, privacy_mode, created_at FROM users WHERE id = ?')
     .get(userId)
@@ -406,7 +492,32 @@ app.get('/api/export', (req, res) => {
 // ── Static PWA (production) ───────────────────────────────────
 const distDir = path.join(ROOT, 'dist')
 if (fs.existsSync(path.join(distDir, 'index.html'))) {
-  app.use(express.static(distDir, { maxAge: '1h', index: 'index.html' }))
+  // The service worker and manifest must always revalidate, otherwise
+  // browsers keep a stale SW for up to the static max-age (updates break).
+  const revalidate = (file, type) => (req, res, next) => {
+    if (req.method !== 'GET') return next()
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate')
+    res.setHeader('Content-Type', type)
+    return res.sendFile(path.join(distDir, file))
+  }
+  app.get('/sw.js', revalidate('sw.js', 'application/javascript; charset=utf-8'))
+  app.get(
+    '/manifest.webmanifest',
+    revalidate('manifest.webmanifest', 'application/manifest+json; charset=utf-8')
+  )
+
+  app.use(
+    express.static(distDir, {
+      maxAge: '1h',
+      index: 'index.html',
+      setHeaders(res, filePath) {
+        // The HTML shell must always revalidate — hashed assets can be
+        // cached, but a stale index.html pointing at removed hashes
+        // breaks the app for up to max-age.
+        if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache')
+      }
+    })
+  )
   app.use((req, res, next) => {
     if (req.path.startsWith('/api/')) return next()
     res.setHeader('Cache-Control', 'no-cache')

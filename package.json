@@ -13,15 +13,29 @@
     "dev:server": "node server/index.js",
     "dev:client": "vite",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "icons": "node scripts/icons.mjs",
+    "test:unit": "node scripts/unit-tests.mjs",
+    "test:queue": "node scripts/queue-test.mjs",
+    "test:stress": "node scripts/stress-test.mjs",
+    "test:offline": "node scripts/offline-sim-test.mjs",
+    "validate:pwa": "node scripts/validate-pwa.mjs",
+    "validate:android": "node scripts/validate-android.mjs",
+    "backup:schedule": "node scripts/backup-scheduler.mjs",
+    "test": "npm run test:unit && npm run test:queue && npm run validate:pwa && npm run validate:android",
+    "android:sync": "npx cap sync android"
   },
   "dependencies": {
+    "@capacitor/core": "^9.1.1",
     "express": "^4.21.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^8.6.3",
     "@vitejs/plugin-react": "^4.3.4",
+    "sharp": "^0.35.6",
     "vite": "^6.0.7"
   }
 }
