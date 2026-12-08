@@ -190,7 +190,7 @@ targetSdk 36, permissions: `INTERNET` only).
 verified artifact — download **`royal-istighfar-debug-apk`** from the
 workflow run (Actions → CI → artifacts).
 
-**Locally** (needs JDK 17 + Android SDK):
+**Locally** (needs JDK 21 + Android SDK):
 
 ```bash
 npm run build && npx cap sync android
