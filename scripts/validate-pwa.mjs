@@ -104,5 +104,25 @@ ok('app registers the service worker', appJs.includes('serviceWorker') && appJs.
 // ── icon ───────────────────────────────────────────────────────
 ok('icon.svg shipped', fs.existsSync(path.join(DIST, 'icon.svg')))
 
+// ── legal pages (privacy policy + terms of use) ────────────────
+const privacyPath = path.join(DIST, 'privacy.html')
+const termsPath = path.join(DIST, 'terms.html')
+ok('privacy policy page shipped', fs.existsSync(privacyPath))
+ok('terms of use page shipped', fs.existsSync(termsPath))
+const privacyHtml = fs.existsSync(privacyPath) ? fs.readFileSync(privacyPath, 'utf8') : ''
+const termsHtml = fs.existsSync(termsPath) ? fs.readFileSync(termsPath, 'utf8') : ''
+ok('privacy page is bilingual (AR + EN)', privacyHtml.includes('سياسة الخصوصية') && privacyHtml.includes('Privacy Policy'))
+ok('terms page is bilingual (AR + EN)', termsHtml.includes('شروط الاستخدام') && termsHtml.includes('Terms of Use'))
+ok('legal pages cross-link each other', privacyHtml.includes('/terms.html') && termsHtml.includes('/privacy.html'))
+ok(
+  'legal pages load NO third-party resources (self-contained)',
+  !/(src|href)\s*=\s*["']https?:\/\//i.test(privacyHtml) && !/(src|href)\s*=\s*["']https?:\/\//i.test(termsHtml)
+)
+ok(
+  'markdown sources exist in docs/',
+  fs.existsSync(path.join(ROOT, 'docs/PRIVACY_POLICY.md')) &&
+    fs.existsSync(path.join(ROOT, 'docs/TERMS_OF_USE.md'))
+)
+
 console.log(`\n${passed} passed, ${failed} failed\n`)
 process.exit(failed === 0 ? 0 : 1)

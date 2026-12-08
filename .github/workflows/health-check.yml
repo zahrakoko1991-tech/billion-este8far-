@@ -1,0 +1,49 @@
+name: Production HTTPS health check
+
+# MANUAL only (workflow_dispatch). Verifies, from GitHub's network, that the
+# published production URL is reachable over HTTPS with a valid certificate,
+# serves the app shell with the security headers, and answers the API health
+# endpoint. Nothing is published; nothing runs on push.
+#
+# Usage:
+#   gh workflow run health-check.yml -f url=https://your-domain.example
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "HTTPS base URL to verify"
+        required: true
+        default: "https://8787-ic9ihv6rcitpq7fihng03.e2b.app"
+
+jobs:
+  https:
+    name: HTTPS + headers + API health
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production URL
+        env:
+          URL: ${{ inputs.url }}
+        run: |
+          set -euo pipefail
+          case "$URL" in
+            https://*) ;;
+            *) echo "::error::URL must start with https:// (got: $URL)"; exit 1 ;;
+          esac
+          echo "Checking $URL"
+          curl -sS -o /dev/null --max-time 30 --retry 3 \
+            -w 'app shell: HTTP %{http_code} | TLS verify: %{ssl_verify_result} (0=valid)\n' \
+            "$URL/"
+          curl -sS -o /tmp/health.json --max-time 30 --retry 3 \
+            -w 'api health: HTTP %{http_code} | TLS verify: %{ssl_verify_result} (0=valid)\n' \
+            "$URL/api/health"
+          grep -q '"ok":true' /tmp/health.json || {
+            echo "::error::API health body missing ok:true — got: $(cat /tmp/health.json)"
+            exit 1
+          }
+          # Security headers must be present on the API response
+          curl -sS -D - -o /dev/null --max-time 30 "$URL/api/health" > /tmp/hdrs
+          grep -qi '^x-frame-options: DENY' /tmp/hdrs || { echo "::error::missing X-Frame-Options on API"; exit 1; }
+          grep -qi '^x-content-type-options: nosniff' /tmp/hdrs || { echo "::error::missing X-Content-Type-Options"; exit 1; }
+          grep -qi '^content-security-policy:' /tmp/hdrs || { echo "::error::missing CSP"; exit 1; }
+          echo "PASS: HTTPS reachable, certificate valid, health ok, security headers present."

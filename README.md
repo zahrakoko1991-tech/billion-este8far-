@@ -142,6 +142,10 @@ Verified by `test:stress`: 1 / 100 / 1,000 taps, duplicate batches,
 
 ## Security & privacy
 
+- **Legal**: [Privacy Policy](docs/PRIVACY_POLICY.md) ·
+  [Terms of Use](docs/TERMS_OF_USE.md) — also hosted by the app at
+  `/privacy.html` and `/terms.html`. No accounts, no passwords, no ads,
+  no analytics, no paid services — device-local UUID only.
 - **Headers**: strict CSP (shell), `default-src 'none'` on API responses,
   `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`,
   COOP/CORP, minimal `Permissions-Policy`.
@@ -240,26 +244,70 @@ cannot drive the JSON API.
 
 ### Release signing (GitHub Secrets — never committed)
 
-CI never publishes a signed release unless secrets exist. Configure
-(Settings → Secrets and variables → Actions):
+**Rules this project enforces:** the repository never generates, commits,
+or prints private keys or passwords; CI never publishes anything
+automatically; the debug APK artifact is never overwritten (release
+uploads use the separate `royal-istighfar-release-apk` artifact).
 
-| Secret | Value |
-|---|---|
-| `ANDROID_KEYSTORE_BASE64` | base64 of your `.jks` (`base64 -w0 royal-istighfar.jks`) |
-| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
-| `ANDROID_KEY_ALIAS` | key alias |
-| `ANDROID_KEY_PASSWORD` | key password |
-
-Create the keystore locally and keep it offline:
+**Step 1 — create the keystore on YOUR machine** (passwords are entered
+interactively; never paste them into chat, issues, or files):
 
 ```bash
 keytool -genkey -v -keystore royal-istighfar.jks -keyalg RSA \
   -keysize 2048 -validity 10000 -alias royalistighfar
 ```
 
-Then run the **“Release APK (signed)”** workflow (Actions →
-release.yml → Run workflow). It **fails loudly if any secret is missing**
-and never uploads an unsigned/mislabeled APK.
+Keep `royal-istighfar.jks` offline and backed up **outside** git — losing
+it means you can never update the app under the same identity. It is
+already covered by `.gitignore` (`*.jks`).
+
+**Step 2 — add the four secrets** (web UI: Settings → Secrets and
+variables → Actions → New repository secret; or CLI — the value is read
+from a file/hidden prompt, never from command history):
+
+```bash
+base64 -w0 royal-istighfar.jks > keystore.b64        # macOS: base64 -i …
+gh secret set ANDROID_KEYSTORE_BASE64 < keystore.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD              # typed at hidden prompt
+gh secret set ANDROID_KEY_ALIAS                      # royalistighfar
+gh secret set ANDROID_KEY_PASSWORD                   # typed at hidden prompt
+rm -f keystore.b64                                   # remove the local copy
+```
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | base64 of your `.jks` (file redirect only — never on the command line) |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password (hidden prompt) |
+| `ANDROID_KEY_ALIAS` | key alias (`royalistighfar`) |
+| `ANDROID_KEY_PASSWORD` | key password (hidden prompt) |
+
+**Step 3 — run the signed build** (Actions → “Release APK (signed)” →
+Run workflow, or `gh workflow run release.yml`). The workflow:
+
+- **refuses to run** with a clear `::error::` if any secret is missing —
+  it never uploads an unsigned or mislabeled “release” APK;
+- materializes the keystore only inside the job, then **purges it**
+  (`if: always()`);
+- **verifies the signature with `apksigner verify --print-certs`** —
+  an unsigned/tampered APK fails the job;
+- uploads artifact `royal-istighfar-release-apk` (90-day retention),
+  separate from `royal-istighfar-debug-apk`;
+- **publishes nothing** (no GitHub Release, no store upload).
+
+**Step 4 — verify locally after download:**
+
+```bash
+apksigner verify --print-certs royal-istighfar-release.apk
+```
+
+**Legal pages:** [`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md) ·
+[`docs/TERMS_OF_USE.md`](docs/TERMS_OF_USE.md) — also served by the app
+itself at `/privacy.html` and `/terms.html` (bilingual AR/EN, Royal
+styling, zero third-party resources).
+
+**Production URL check:** `gh workflow run health-check.yml
+-f url=https://your-domain` runs an HTTPS + certificate + security-header
+health check from GitHub’s network (manual only).
 
 ---
 

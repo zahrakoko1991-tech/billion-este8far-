@@ -103,6 +103,20 @@ jobs:
           fi
           echo "Signed release APK OK: $(du -h "$APK" | cut -f1)"
 
+      - name: Verify APK signature (apksigner — fails if unsigned/tampered)
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          # verify exits non-zero for unsigned or invalid APKs; --print-certs
+          # prints only the PUBLIC certificate digest (never key material).
+          "$APKSIGNER" verify --print-certs "$APK"
+          echo "Signature verification passed."
+
       - name: Purge keystore material
         if: always()
         run: rm -f android/keystore.jks android/keystore.properties
