@@ -193,12 +193,16 @@ jobs:
             *) echo "::error::URL must be https://"; exit 1 ;;
           esac
           echo "Checking $URL"
-          curl -sS -o /dev/null --max-time 30 --retry 3 \
-            -w 'app shell: HTTP %{http_code} | TLS verify: %{ssl_verify_result} (0=valid)\n' \
-            "$URL/"
+          # curl WITHOUT -k: a certificate failure aborts here (exit != 0).
+          # ssl_verify_result=0 means the chain verified.
+          SHELL_LINE=$(curl -sS -o /dev/null --max-time 30 --retry 3 \
+            -w 'app-shell http=%{http_code} tls_verify=%{ssl_verify_result}' "$URL/")
+          echo "::notice::$SHELL_LINE"
           curl -sS -o /tmp/health.json --max-time 30 --retry 3 \
-            -w 'api health: HTTP %{http_code} | TLS verify: %{ssl_verify_result} (0=valid)\n' \
-            "$URL/api/health"
+            -w '::notice::api-health http=%{http_code} tls_verify=%{ssl_verify_result}\n' \
+            "$URL/api/health" | grep '^::notice::' || true
+          # The line above only forwards the -w notice; the body check below is
+          # the actual gate (a missing ok:true fails the job).
           grep -q '"ok":true' /tmp/health.json || { echo "::error::health body: $(cat /tmp/health.json)"; exit 1; }
           curl -sS -D - -o /dev/null --max-time 30 "$URL/api/health" > /tmp/hdrs
           grep -qi '^x-frame-options: DENY' /tmp/hdrs || { echo "::error::missing XFO"; exit 1; }
