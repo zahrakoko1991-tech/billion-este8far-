@@ -56,7 +56,7 @@ jobs:
           done
           echo "server never became healthy:"; cat server.log; exit 1
 
-      - name: API verification suite (22 checks)
+      - name: API verification suite (23 checks)
         run: npm run verify
 
       - name: Sync recovery test (outages, lost acks, reloads, exactly-once)

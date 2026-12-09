@@ -211,6 +211,14 @@ async function main() {
     const bMember = detail2.json?.group?.members?.find((m) => m.userId === USER_B)
     ok('privacy_mode=0 renders label "Anonymous"', bMember?.label === 'Anonymous', JSON.stringify(bMember))
 
+    // 8b. Invite codes are secrets for private groups: the PUBLIC community
+    //     endpoint must never reveal them (anyone can read it).
+    const publicView = await call('GET', '/api/community')
+    ok(
+      'public community endpoint does not expose invite codes',
+      publicView.status === 200 && !JSON.stringify(publicView.json).includes(code),
+    )
+
     // 9. Settings round-trip
     const set = await call('PUT', '/api/settings', {
       userId: USER_A,

@@ -23,6 +23,15 @@ import {
 const PORT = Number(process.env.PORT || 8787)
 const app = express()
 app.disable('x-powered-by')
+
+// Request correlation: echo a safe incoming X-Request-Id, else generate one.
+app.use((req, res, next) => {
+  const incoming = String(req.headers['x-request-id'] || '')
+  const id = /^[A-Za-z0-9_-]{8,64}$/.test(incoming) ? incoming : crypto.randomUUID()
+  res.setHeader('x-request-id', id)
+  req.requestId = id
+  next()
+})
 app.use(express.json({ limit: '256kb' }))
 
 // ── CORS allowlist (native app / separate API origin) ────────

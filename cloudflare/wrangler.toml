@@ -1,0 +1,16 @@
+# Cloudflare Worker + D1 proof of concept. NOT DEPLOYED.
+# Deploying requires an account and a real database id created by the owner
+# (`wrangler d1 create`). The placeholder id below is for local testing only.
+name = "royal-istighfar-api-poc"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "royal-istighfar-poc"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+# Exact origins only, comma-separated. Empty = same-origin only.
+ALLOWED_ORIGINS = ""

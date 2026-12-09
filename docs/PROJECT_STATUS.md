@@ -7,34 +7,36 @@ verified until that check has run.
 
 ## Phase status
 
+Status vocabulary: DESIGNED → IMPLEMENTED → LOCALLY TESTED → CI VERIFIED → STAGING VERIFIED →
+PRODUCTION VERIFIED → REAL DEVICE VERIFIED. A row shows the highest status actually reached.
+
 | Phase | Scope | Status | Production verified |
 |---|---|---|---|
-| 1 | Full audit and prioritized plan | Done (this document) | n/a |
-| 2 | Protect existing contributions; backup and restore | Backup/restore done and tested (`npm run test:backup`, 66/66), including immediate sync after restore (section G). Account-based device recovery not started. | No |
-| 3 | Backend hardening and sync | Partly done: rate limiter has expiry pruning and a 50,000-entry cap, with dedicated tests (`test:ratelimit`, 21/21). Production 502 not reproduced or resolved. | No |
-| 4 | Real production hosting | **Free-host evaluation done (`docs/HOSTING_EVALUATION.md`). No free host meets every requirement without a card. Recommended route: Cloudflare Workers + D1, which needs a backend rewrite. Owner decision needed.** | No |
-| 5 | Android release management | **Blocked: owner must create and hold the release keystore** | No |
-| 6 | Premium design | Not started | n/a |
-| 7 | User accounts, communities, invite codes | Not started (large; needs product decisions) | No |
-| 8 | Competitions | Not started | No |
-| 9 | Prizes and rewards | **Blocked: legal and sponsor decisions** | No |
-| 10 | Anti-fraud and fairness | Not started (design needed before any ranking ships) | No |
-| 11 | Administrator dashboard | Not started | No |
-| 12 | Notifications and growth | Not started | No |
-| 13 | Full test suite | Existing suites pass (see below). New suites for phases 7–12 do not exist yet. | No |
-| 14 | GitHub and release management | Partly done. PR #3 open and unmerged, contains `0d92e93`, CI green. PR #2 open and unmerged, overlaps PR #3 (see `docs/CI_RECONCILIATION.md` §5). | n/a |
-| 15 | Final production launch | **Not ready. Do not announce.** | No |
+| A | Data safety, backup/restore, sync, test stability | LOCALLY TESTED (backup 66/66, sync 26/26, rate limit 21/21). CI VERIFIED on the previous head `6caf488`; re-run needed for the newest commit. Restore→sync tested with the real queue. | No |
+| B | Cloudflare Workers + D1 proof of concept | IMPLEMENTED and LOCALLY TESTED. Contract test 57/57 against Express (repeatable). D1 export and restore round trip verified locally (9,042 rows, same total). **Not deployed. Signup and card status not confirmed. CPU limit (10 ms) not measured on Cloudflare.** Hosting decision pending. | No |
+| C | Backend completion, API compatibility, CI reconciliation | Partly done: invite-code leak fixed (public `/api/community` no longer returns invite codes; regression check in `verify`, 23/23, mutation-checked); request IDs added (`x-request-id`). Not done: structured logs, monitoring, admin tools, readiness details. | No |
+| D | Android configuration, release signing, design system | Not started in this round. Release keystore is owner-held (decision 2). | No |
+| E | Core counting experience, accounts, account recovery | Counting exists and is tested (queue, dedupe, retry). Accounts and account recovery: DESIGNED only. | No |
+| F | Public community, private groups, privacy | Groups exist (create, join by code, leave, totals, privacy labels). Invite codes are now private. Challenges, announcements, and group admin roles: not started. | No |
+| G | Competitions, rankings, anti-fraud | Not started. | No |
+| H | Admin dashboard, notifications, moderation | Not started. | No |
+| I | Prize infrastructure, legal readiness | **Blocked: legal review (Egypt) and sponsor confirmation.** Public prize activation stays disabled. | No |
+| J | Security testing, performance, staging | Partly: rate-limit and contract tests exist. No security review, no load test, no staging environment. | No |
+| K | Production migration, device verification, stable APK | **Blocked: production host decision, owner-held signing key, physical device.** | No |
+| L | Staged onboarding and public launch | **Not ready. Do not announce.** | No |
 
-## Current test results (local, on this branch)
+## Current test results (local, final tree of this round)
 
 | Suite | Command | Result |
 |---|---|---|
 | Backup and restore (incl. restore→sync) | `npm run test:backup` | 66 passed, 0 failed |
 | Rate limiter (expiry, sweep, 50,000 cap) | `npm run test:ratelimit` | 21 passed, 0 failed |
-| Configuration and CORS | `npm run test:config` | 16 passed, 0 failed |
-| Sync recovery (fault injection, exactly-once) | `npm run test:sync` | 26 passed, 0 failed |
-| API smoke test | `npm run verify` | 22 passed, 0 failed |
-| Production build | `npm run build` | Passes |
+| API verification (incl. invite-code privacy) | `npm run verify` | 23 passed, 0 failed (fresh database) |
+| Sync recovery | `npm run test:sync` | 26 passed, 0 failed |
+| Config and CORS | `npm run test:config` | 16 passed, 0 failed |
+| Worker vs Express contract | `cd cloudflare && npm run test:contract -- --a … --b …` | 57 passed, 0 failed (two clean runs; servers must start empty) |
+| D1 export → restore round trip | `wrangler d1 export` / `d1 execute --file` | 9,042 transactions, total 9,159, unique IDs 9,042, 15 users: identical |
+| Production build | `npm run build` | passes |
 
 Every suite above was rerun after the rate-limiter refactor (`server/lib/rateLimit.js`). The
 rate-limit suite was checked with a mutant (eviction disabled): it fails 4 checks, so it catches
@@ -100,12 +102,15 @@ This design needs owner decisions (see below) before any code is written.
    - No free option gives an always-on backend with durable storage and no card.
      Render's free tier is ephemeral. Koyeb has closed its free tier. Oracle and Fly.io need a card.
      Supabase pauses and has no free backups.
-   - Recommended: **Cloudflare Workers + D1** (no card on the free plan, durable, 7-day
-     point-in-time restore). This needs the Express server rewritten for Workers. Daily caps
-     (100k rows written per day) fail requests but delete nothing.
+   - Recommended: **Cloudflare Workers + D1**. The proof of concept is in `cloudflare/` and passes
+     the contract tests locally. Free-plan limits were verified from Cloudflare's docs: 100,000
+     requests/day, 10 ms CPU per request, 100,000 rows written/day, 5 GB total. Daily caps fail
+     requests but delete nothing. A real deployment is needed to measure CPU time.
    - Runner-up: Neon Postgres (persistent) plus a separate free API host, which is low-traffic only.
-   - **Decision needed:** (a) accept the Cloudflare rewrite, or (b) accept a card on file with $0
-     usage. Nothing is created or deployed until you decide. Confirm at signup that no card is required.
+   - **Decision needed:** (a) accept the Cloudflare route (you create the free account with your
+     email and send me nothing but confirmation; I cannot sign up for you), or (b) accept a card on
+     file with $0 usage. Nothing is created or deployed until you decide.
+   - Card status for Cloudflare is not confirmed by signing up. Confirm on the sign-up page.
 2. **Release signing.** A release keystore must be created and kept by you. I cannot
    generate or hold a secret that gives the same key across builds. Store it as a GitHub
    secret and do not share it.
@@ -117,13 +122,17 @@ This design needs owner decisions (see below) before any code is written.
 5. **Ranking rules.** Should competition rankings be public by name, by nickname, or
    anonymous by default? This determines the privacy model.
 6. **Physical device.** Real-device testing needs an Android phone connected to you.
+7. **Off-platform backup location.** Encrypted copies of user data need a storage location you
+   approve (for example, a storage account you own). Nothing is uploaded until you choose.
+8. **Overlapping PR #2 and PR #3.** Choose which workflow set to keep (see CI_RECONCILIATION §5).
 
 ## Next actions (in order)
-1. Owner: choose a hosting plan and approve its cost (decision 1).
+1. Owner: choose the hosting route (decision 1). If Cloudflare, create the free account and
+   share the database id for a staging deploy. Nothing is deployed before then.
 2. Owner: create the release keystore and add it as a secret (decision 2).
-3. Owner: answer decisions 3–5.
-4. Engineering (no owner action needed): build the account API and device credentials
-   after decision 3; add authentication tests.
+3. Owner: answer decisions 3–8.
+4. Engineering (no owner action needed): staging-ready Worker (wire the CI contract test),
+   account API design and tests after decision 3, and the security review.
 5. PR #2 and PR #3 must be reconciled before either merges (`docs/CI_RECONCILIATION.md` §5).
    Both are open and unmerged. Neither is merged without your approval.
 6. No production deploy until persistence and restore are verified on the chosen host.

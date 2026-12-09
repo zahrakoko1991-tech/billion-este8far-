@@ -18,6 +18,33 @@ recurring charge; recovery verified before any production data is stored.
 | Koyeb | Yes (paid plans) | Volumes only on paid instances | Free instance scales to zero after 1 h | Free tier closed to new users since February 2026 | — | Rejected: no free tier for new accounts |
 | Fly.io | **Yes**, for a usable free plan. Without a card the $1 trial credit expires after 7 days and machines stop | Yes (volumes) | Trial machines stop after 5 min | "$5 of usage every month" requires a card on file | Automatic daily volume snapshots (5 days), charged above 10 GB | Rejected: card required |
 
+## Cloudflare Workers + D1: verified facts (checked 2026-12-09)
+
+Source: Cloudflare developer docs (Workers pricing and limits, D1 pricing), fetched during this
+review. Third-party aggregators were used only for the sign-up question.
+
+| Item | Workers Free | Source |
+|---|---|---|
+| Requests | 100,000 per day, reset 00:00 UTC; over the limit returns error 1027 | developers.cloudflare.com/workers/platform/limits |
+| CPU time per request | **10 ms** (waiting on D1 does not count) | same |
+| Subrequests per request | 50 for `fetch()`; **1,000** to internal services such as D1 | same |
+| Memory | 128 MB per isolate | same |
+| Worker size | 64 MiB | same |
+| D1 rows read | 5 M per day | developers.cloudflare.com/d1/platform/pricing |
+| D1 rows written | 100 k per day (over the limit: errors until 00:00 UTC; data is not deleted) | same |
+| D1 storage | 5 GB total, 500 MB per database, 10 databases | same |
+| D1 Time Travel | 7 days on Free, 30 days on Paid | D1 limits (via aggregator; confirm on official page) |
+| Card | **Stated as not required** by Cloudflare's product page (secondary sources). **Not confirmed by signing up.** | Confirm on the sign-up page |
+
+Implications for this design:
+- The 10 ms CPU limit is the biggest unknown. Local `wrangler dev` cannot measure it. The
+  bootstrap route does about 8 D1 queries. Measure it on a real deployment before relying on it.
+- 100,000 requests per day is shared by every user. At one sync request per user every few
+  minutes, this supports a few hundred active users, not thousands. Sync batching (up to 1000
+  taps per request) reduces this. Measure before launch.
+- Writes are capped at 100,000 rows per day. Each contribution is one row, so this caps daily
+  contributions. Going over fails requests; the app's queue keeps every tap until acknowledged.
+
 ## Recommendation
 
 **Cloudflare Workers (backend) + Cloudflare D1 (SQLite database).**

@@ -1,0 +1,15 @@
+{
+  "name": "royal-istighfar-worker-poc",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Isolated Cloudflare Workers + D1 proof of concept. Not deployed. Mirrors the server/index.js API contract.",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8788 --ip 0.0.0.0 --persist-to .wrangler/state-poc",
+    "migrate:local": "wrangler d1 migrations apply royal-istighfar-poc --local --persist-to .wrangler/state-poc",
+    "test:contract": "node contract-test.mjs"
+  },
+  "dependencies": {
+    "wrangler": "^4.172.1"
+  }
+}

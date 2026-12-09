@@ -103,6 +103,8 @@ export function communityStats() {
   return value
 }
 
+// Public view: invite codes are deliberately NOT selected here. Anyone can read
+// this endpoint, so exposing codes would let strangers join private groups.
 /** Global 1-billion progress from real sums across all users. */
 function computeCommunityStats() {
   const db = getDb()
@@ -123,7 +125,7 @@ function computeCommunityStats() {
 
   const groups = db
     .prepare(
-      `SELECT g.id, g.name, g.goal, g.invite_code,
+      `SELECT g.id, g.name, g.goal,
               COALESCE(SUM(t.amount), 0) AS total,
               (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS members
        FROM groups g
