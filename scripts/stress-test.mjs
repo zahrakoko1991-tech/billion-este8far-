@@ -11,7 +11,7 @@
 //
 // Uses run-scoped identities and cleans up after itself.
 // Usage: npm run test:stress   (server must be running)
-import { getDb } from '../server/db.js'
+import { localDb, skippedDbCalls } from './lib/db-access.mjs'
 
 const BASE = process.env.API_BASE || 'http://127.0.0.1:8787'
 const RUN = Date.now().toString(36)
@@ -46,9 +46,9 @@ async function post(items, userId = USER) {
 
 const uuid = () => crypto.randomUUID()
 
-function cleanup() {
+async function cleanup() {
   try {
-    const db = getDb()
+    const db = (await localDb())
     for (const u of ALL_USERS) {
       db.prepare('DELETE FROM transactions WHERE user_id = ?').run(u)
       db.prepare('DELETE FROM settings WHERE user_id = ?').run(u)
@@ -177,7 +177,7 @@ async function main() {
 try {
   await main()
 } finally {
-  cleanup()
+  await cleanup()
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`)

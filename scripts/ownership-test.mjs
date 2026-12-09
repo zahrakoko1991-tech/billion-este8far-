@@ -6,7 +6,7 @@
 // expired and revoked sessions are refused, and that private group invite
 // codes are not exposed to non-members or ordinary members.
 import crypto from 'node:crypto'
-import { getDb } from '../server/db.js'
+import { localDb, REMOTE } from './lib/db-access.mjs'
 
 const BASE = process.env.API_BASE || 'http://127.0.0.1:8787'
 const RUN = Date.now().toString(36)
@@ -48,9 +48,9 @@ async function registerDevice(tag, dev) {
   return { email, token: r.json.token, userId: dev }
 }
 
-function cleanup(devices, emails) {
+async function cleanup(devices, emails) {
   try {
-    const db = getDb()
+    const db = (await localDb())
     for (const e of emails) {
       const acc = db.prepare('SELECT id FROM accounts WHERE email = ?').get(e)
       if (acc) {
@@ -155,13 +155,17 @@ async function main() {
   const D = await registerDevice('d', newDevice('d'))
   devices.push(D.userId)
   emails.push(D.email)
-  const db = getDb()
-  db.prepare('UPDATE sessions SET expires_at = ? WHERE account_id = (SELECT id FROM accounts WHERE email = ?)').run(
-    Date.now() - 1000,
-    D.email
-  )
-  r = await call('GET', '/api/stats', { token: D.token })
-  ok('expired session → 401', r.status === 401, String(r.status))
+  const db = (await localDb())
+  if (REMOTE) {
+    console.log('  ○ skipped on Worker target (direct DB): expired session → 401 (covered on the Node gate)')
+  } else {
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE account_id = (SELECT id FROM accounts WHERE email = ?)').run(
+      Date.now() - 1000,
+      D.email
+    )
+    r = await call('GET', '/api/stats', { token: D.token })
+    ok('expired session → 401', r.status === 401, String(r.status))
+  }
 
   // 7. Malformed or unknown bearer tokens never fall back to device mode.
   r = await call('GET', `/api/stats?userId=${devLegacy}`, { raw: 'Bearer not-a-real-token-but-long-enough-x' })
@@ -180,7 +184,7 @@ async function main() {
   ok('owner export → 200', r.status === 200, String(r.status))
   ok('owner export contains no other account data', !exported.includes(devB) && !exported.includes(B.email))
 
-  cleanup(devices, emails)
+  await cleanup(devices, emails)
 }
 
 try {

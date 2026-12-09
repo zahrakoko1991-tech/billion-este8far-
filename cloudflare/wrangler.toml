@@ -1,16 +1,28 @@
-# Cloudflare Worker + D1 proof of concept. NOT DEPLOYED.
-# Deploying requires an account and a real database id created by the owner
-# (`wrangler d1 create`). The placeholder id below is for local testing only.
-name = "royal-istighfar-api-poc"
-main = "src/worker.js"
-compatibility_date = "2026-12-01"
+# BILLION ESTE8FAR — Cloudflare Worker (STAGING by default).
+# Free plan: Workers Free + SQLite-backed Durable Object (no card, no D1).
+# Production is NOT configured here and must not be deployed without approval.
+# Build first: `npm run build` (repo root) then `node cloudflare/build.mjs`.
+name = "billion-este8far-staging"
+main = "dist/worker.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
 
-[[d1_databases]]
-binding = "DB"
-database_name = "royal-istighfar-poc"
-database_id = "00000000-0000-0000-0000-000000000000"
-migrations_dir = "migrations"
+[[durable_objects.bindings]]
+name = "STATE"
+class_name = "BillionState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BillionState"]
+
+# Static PWA built by Vite. Only /api/* runs in the Worker.
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+not_found_handling = "single-page-application"
 
 [vars]
-# Exact origins only, comma-separated. Empty = same-origin only.
+# Exact origins only (comma-separated). The native shells
+# (https://localhost, capacitor://localhost) are always allowed in code.
 ALLOWED_ORIGINS = ""

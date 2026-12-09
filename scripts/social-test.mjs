@@ -4,7 +4,7 @@
 //   npm run test:social        (API_BASE defaults to http://127.0.0.1:8787)
 // Needs a fresh server: the registration limit is 20 per IP per minute.
 import crypto from 'node:crypto'
-import { getDb } from '../server/db.js'
+import { localDb, skippedDbCalls } from './lib/db-access.mjs'
 import { refFor } from '../server/lib/refs.js'
 
 const BASE = process.env.API_BASE || 'http://127.0.0.1:8787'
@@ -35,7 +35,7 @@ async function call(method, path, { body, token } = {}) {
   return { status: res.status, json: await res.json().catch(() => null) }
 }
 
-const db = getDb()
+const db = (await localDb())
 const createdUserIds = []
 // The token user `viewer` is shown for `target`. Mirrors the API's issuance exactly.
 const ref = (viewer, target) => refFor(viewer.userId, target.userId)

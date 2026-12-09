@@ -157,7 +157,9 @@ function limiterFor(bucket, max) {
   let l = rateLimiters.get(key)
   if (!l) {
     l = createRateLimiter({ windowMs: 60_000, max, maxBuckets: 50_000 })
-    setInterval(() => l.sweep(), 60_000).unref()
+    // Housekeeping only: hit() also sweeps on every new key. unref() exists in
+    // Node but not in Workers, so it is optional.
+    setInterval(() => l.sweep(), 60_000)?.unref?.()
     rateLimiters.set(key, l)
   }
   return l
@@ -694,5 +696,10 @@ function shutdown(signal) {
   })
   setTimeout(() => process.exit(0), 10_000).unref()
 }
-process.on('SIGTERM', () => shutdown('SIGTERM'))
-process.on('SIGINT', () => shutdown('SIGINT'))
+if (typeof process !== 'undefined' && typeof process.on === 'function') {
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
+}
+
+// Exported for the Cloudflare Worker bundle (cloudflare/src/worker.js).
+export { app }

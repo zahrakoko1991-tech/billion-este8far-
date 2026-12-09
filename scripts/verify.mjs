@@ -10,7 +10,7 @@
 //  - Never touches rows belonging to real (non-verify) users.
 //
 // Usage: npm run verify   (server must be running: npm start)
-import { getDb } from '../server/db.js'
+import { localDb, skippedDbCalls } from './lib/db-access.mjs'
 
 const BASE = process.env.API_BASE || 'http://127.0.0.1:8787'
 const RUN = Date.now().toString(36)
@@ -49,9 +49,9 @@ async function call(method, url, body) {
 const uuid = () => crypto.randomUUID()
 
 /** Remove every row this verification run created. Best-effort, never throws. */
-function cleanup(created) {
+async function cleanup(created) {
   try {
-    const db = getDb()
+    const db = (await localDb())
     const users = [USER_A, USER_B, USER_C]
     for (const u of users) {
       db.prepare('DELETE FROM transactions WHERE user_id = ?').run(u)
@@ -304,7 +304,7 @@ async function main() {
       JSON.stringify(exp.json?.transactions?.length)
     )
   } finally {
-    cleanup(createdGroups)
+    await cleanup(createdGroups)
   }
 
   console.log(`\n${passed} passed, ${failed} failed\n`)

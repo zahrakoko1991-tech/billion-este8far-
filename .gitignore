@@ -47,3 +47,8 @@ android/keystore.jks
 android/keystore.properties
 *.jks
 *.keystore
+
+# Cloudflare build outputs (generated)
+cloudflare/build/
+cloudflare/dist/
+cloudflare/.wrangler/

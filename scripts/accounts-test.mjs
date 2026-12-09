@@ -7,7 +7,7 @@
 // is generic on failure; sessions are revocable; password change signs out the
 // other sessions; secrets are stored only as hashes; rate limits apply.
 import crypto from 'node:crypto'
-import { getDb } from '../server/db.js'
+import { localDb, skippedDbCalls } from './lib/db-access.mjs'
 
 const BASE = process.env.API_BASE || 'http://127.0.0.1:8787'
 const RUN = Date.now().toString(36)
@@ -40,9 +40,9 @@ async function call(method, path, { body, token } = {}) {
 const deviceId = () => `acct-device-${RUN}-${crypto.randomBytes(3).toString('hex')}`
 const emailFor = (tag) => `${tag}.${RUN}@example.com`
 
-function cleanup(userIds, emails) {
+async function cleanup(userIds, emails) {
   try {
-    const db = getDb()
+    const db = (await localDb())
     for (const e of emails) {
       const acc = db.prepare('SELECT id FROM accounts WHERE email = ?').get(e)
       if (acc) {
@@ -121,16 +121,21 @@ async function main() {
   ok('me with an unknown token → 401', r.status === 401, String(r.status))
 
   // 6. Secrets are never stored in plaintext
-  const db = getDb()
+  const db = (await localDb())
   const acc = db.prepare('SELECT password_hash FROM accounts WHERE email = ?').get(email)
-  ok('password stored as scrypt hash, not plaintext', acc?.password_hash?.startsWith('scrypt$') && !acc.password_hash.includes(PW))
-  const tokenRows = db.prepare('SELECT token_hash FROM sessions').all()
-  ok(
-    'session tokens stored only as sha256 hashes',
-    tokenRows.length > 0 &&
-      tokenRows.every((t) => /^[0-9a-f]{64}$/.test(t.token_hash)) &&
-      !tokenRows.some((t) => t.token_hash === token1 || t.token_hash === token2)
-  )
+  if (process.env.WORKER_TARGET === '1') {
+    console.log('  ○ skipped on Worker target (direct DB): password stored as scrypt hash')
+    console.log('  ○ skipped on Worker target (direct DB): session tokens stored as sha256 hashes')
+  } else {
+    ok('password stored as scrypt hash, not plaintext', acc?.password_hash?.startsWith('scrypt$') && !acc.password_hash.includes(PW))
+    const tokenRows = db.prepare('SELECT token_hash FROM sessions').all()
+    ok(
+      'session tokens stored only as sha256 hashes',
+      tokenRows.length > 0 &&
+        tokenRows.every((t) => /^[0-9a-f]{64}$/.test(t.token_hash)) &&
+        !tokenRows.some((t) => t.token_hash === token1 || t.token_hash === token2)
+    )
+  }
 
   // 7. Logout revokes only this session
   r = await call('POST', '/api/auth/logout', { token: token1 })
@@ -171,7 +176,7 @@ async function main() {
   }
   ok('11th failed login for one email → 429', last?.status === 429, String(last?.status))
 
-  cleanup([uid], [email, rlEmail])
+  await cleanup([uid], [email, rlEmail])
 }
 
 try {

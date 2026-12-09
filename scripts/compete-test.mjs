@@ -3,7 +3,7 @@
 //   npm run test:compete          (API_BASE defaults to http://127.0.0.1:8787)
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { getDb } from '../server/db.js'
+import { localDb, dbOnly } from './lib/db-access.mjs'
 import { rankToken } from '../server/lib/competitions.js'
 import { refFor } from '../server/lib/refs.js'
 
@@ -32,7 +32,7 @@ async function call(method, path, { body, token } = {}) {
   return { status: res.status, json: await res.json().catch(() => null) }
 }
 
-const db = getDb()
+const db = (await localDb())
 const users = []
 
 async function account(tag, optIn = true) {
@@ -75,7 +75,7 @@ const main = async () => {
   const C = await account('c') // admin of circle later
   const E = await account('e') // non-member, later held
   const F = await account('f', false) // never opted in: default must be hidden
-  ok('new account defaults to privacy_mode 0 (hidden)', db.prepare('SELECT privacy_mode AS m FROM users WHERE id = ?').get(F.userId).m === 0)
+  dbOnly(ok, 'new account defaults to privacy_mode 0 (hidden)', () => db.prepare('SELECT privacy_mode AS m FROM users WHERE id = ?').get(F.userId).m === 0)
   const Z = await account('z') // becomes admin via the owner's script
   await befriend(A, B)
   await befriend(A, C)

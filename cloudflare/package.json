@@ -3,11 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Isolated Cloudflare Workers + D1 proof of concept. Not deployed. Mirrors the server/index.js API contract.",
+  "description": "BILLION ESTE8FAR Cloudflare Worker (staging). Runs the same server code as server/index.js on a SQLite-backed Durable Object.",
   "scripts": {
-    "dev": "wrangler dev --local --port 8788 --ip 0.0.0.0 --persist-to .wrangler/state-poc",
-    "migrate:local": "wrangler d1 migrations apply royal-istighfar-poc --local --persist-to .wrangler/state-poc",
-    "test:contract": "node contract-test.mjs"
+    "build": "node build.mjs",
+    "dev": "wrangler dev --local --port 8801 --ip 127.0.0.1 --persist-to .wrangler/state-dev",
+    "test:worker": "node worker-gate.mjs",
+    "test:contract": "node contract-test.mjs",
+    "deploy:staging": "wrangler deploy"
   },
   "dependencies": {
     "wrangler": "^4.172.1"
