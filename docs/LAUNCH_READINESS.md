@@ -125,3 +125,11 @@ Findings still open (not fixed here):
 **Cloudflare Worker PoC (not CI, not deployed).** Contract run against Express: 53/58. The 5 remaining differences are Turn 6 features the Worker schema does not have yet: group `visibility` and `joinMode` fields, and public listing of groups. The Worker is therefore NOT a complete staging target for the current app until those are ported. The Worker is not authenticated to Cloudflare (`wrangler whoami`) and no D1 or Worker has been created.
 
 **Not done in this pass.** Real-device tests. Export from the installed legacy app (requires owner approval). The signed release APK (signing secrets are unreadable from this session, HTTP 403). Cloudflare staging (needs owner login and a no-card account decision).
+
+**Android build evidence (commit a0eecd6).** `Build Android APK` run 48386910644: success. The generated project passed `scripts/check-android-id.mjs`, and the debug APK compiled. Artifact `app-debug-apk`: 4,399,952 bytes, digest `sha256:e130d6f8d2a6668b1f7aca64512e8af3d43e1c880d4cf5e8419245caae748c11`. The debug APK is signed with the CI debug key. Downloads are blocked from this sandbox, so the APK was not installed or inspected on a device.
+
+**Release blockers, found in this pass.**
+1. Branding is not in the APK. `validate-android.mjs` fails 11 checks on the CI-generated project: brand colours, adaptive icon background, `allowMixedContent`, the manifest cleartext placeholder, and the release/debug cleartext split. The pipeline generates a default Capacitor shell. It needs a branding and network-policy step before a release APK is valid. The validator is not wired into the workflows until that step exists.
+2. `release.yml` cannot be dispatched from this branch (HTTP 404). GitHub dispatches only workflows that exist on the default branch, so the signed release run needs PR #3 merged, which requires owner approval. The signing secrets could not be read from this session (HTTP 403), so their presence is unknown until that run.
+3. `docs/ANDROID_RELEASE.md` is referenced by `release.yml` but does not exist.
+4. The release run is untested. There is no signed APK and no device install.
