@@ -111,7 +111,7 @@ export function registerGroupRoutes(app, ctx) {
     const detail = groupDetail(groupId, userId)
     if (!detail) return null
     const g = db
-      .prepare('SELECT visibility, join_mode, description, updated_at FROM groups WHERE id = ?')
+      .prepare('SELECT visibility, join_mode, description, updated_at, invite_code FROM groups WHERE id = ?')
       .get(groupId)
     const me = detail.members.find((m) => m.isViewer)
     detail.visibility = g.visibility
@@ -120,7 +120,9 @@ export function registerGroupRoutes(app, ctx) {
     detail.updatedAt = g.updated_at
     detail.memberCount = detail.members.length
     detail.myRole = me?.role ?? null
-    if (me?.role !== 'owner') delete detail.inviteCode
+    // The invite code is the owner's secret. groupDetail() never includes it;
+    // it is added here, only for the owner, and nowhere else.
+    if (me?.role === 'owner') detail.inviteCode = g.invite_code
     if (me && (me.role === 'owner' || me.role === 'admin')) {
       detail.pendingRequests = Number(
         db

@@ -232,7 +232,6 @@ export function groupDetail(groupId, viewerId) {
     id: group.id,
     name: group.name,
     goal: Number(group.goal),
-    inviteCode: group.invite_code,
     createdAt: group.created_at,
     total,
     members
