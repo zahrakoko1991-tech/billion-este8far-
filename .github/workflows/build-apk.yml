@@ -1,5 +1,14 @@
 name: Build Android APK
 
+# Debug APK build for the Android app. Triggers are unchanged from the original:
+# manual dispatch, and pushes to main that touch app code (not workflow files).
+#
+# Production API: the APK's WebView origin is https://localhost, so it can only
+# reach the API through an explicit origin. Set the repository variable
+# PRODUCTION_API_URL to the production HTTPS origin (for example
+# https://api.example.org). It is validated at build time (vite.config.js).
+# The production server must allow https://localhost in ALLOWED_ORIGINS.
+
 on:
   workflow_dispatch:
   push:
@@ -16,10 +25,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Require explicit production API URL (warn if unset)
         env:
@@ -64,7 +73,9 @@ jobs:
           if [ ! -f "package.json" ]; then
             npm init -y
           fi
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          # Pinned to the Capacitor 9.1 line (the line used by the reviewed
+          # Android branch). An unpinned install picks up whatever is latest.
+          npm install --no-save "@capacitor/core@^9.1.1" "@capacitor/cli@^9.1.1" "@capacitor/android@^9.1.1"
           npx cap init "Billion Este8far" "com.billion.este8far" --web-dir=web_build
           npx cap add android
           npx cap copy android
@@ -73,7 +84,28 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace > gradle.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # Surface the actionable part as annotations (readable without the raw log).
+            awk '/What went wrong/{flag=1} flag{print} /Try:/{if(flag) exit}' gradle.log | head -n 20 | while IFS= read -r line; do
+              echo "::error::gradle: ${line}"
+            done
+            tail -n 60 gradle.log
+            exit "$status"
+          fi
+          tail -n 15 gradle.log
+
+      - name: Upload Gradle log (always, for diagnosis)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: android/gradle.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
