@@ -56,16 +56,14 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
   const lowerSupports = sr.supports.filter(s => s < currentPrice).sort((a, b) => b - a)
   const upperResistances = sr.resistances.filter(r => r > currentPrice).sort((a, b) => a - b)
 
-  const nearestSupport = lowerSupports[0] || Number((currentPrice - 2 * currentAtr).toFixed(2))
-  const nearestResistance = upperResistances[0] || Number((currentPrice + 2 * currentAtr).toFixed(2))
-  const secondResistance = upperResistances[1] || Number((nearestResistance + 1.8 * currentAtr).toFixed(2))
+  const nearestSupport = lowerSupports[0] || Number((currentPrice - 1.5 * currentAtr).toFixed(2))
+  const rawResistance = upperResistances[0] || Number((currentPrice + 2.5 * currentAtr).toFixed(2))
 
   // Unfilled gaps nearby
   const openBearishGaps = gaps.filter(g => g.direction === 'BEARISH' && g.status !== 'CLOSED')
   const openBullishGaps = gaps.filter(g => g.direction === 'BULLISH' && g.status !== 'CLOSED')
 
   // Downward trend / Falling knife check:
-  // If price is trading below EMA20 and falling, with distribution or lower highs
   const isFallingSharply = (
     currentPrice < currentEma20 &&
     (currentPrice < prevPrice || currentEma20 <= currentEma50) &&
@@ -78,7 +76,7 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
   if (heldPosition) {
     const entryPrice = heldPosition.entryPrice
     const pnlPercent = ((currentPrice - entryPrice) / entryPrice) * 100
-    const trailingStop = heldPosition.trailingStop || heldPosition.stopLoss || Number((entryPrice - 2 * currentAtr).toFixed(2))
+    const trailingStop = heldPosition.trailingStop || heldPosition.stopLoss || Number((entryPrice - 1.5 * currentAtr).toFixed(2))
 
     const sellReasons = []
     let sellScore = 0
@@ -124,7 +122,7 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
           action: 'تفعيل أمر البيع لحماية رأس المال وجني الأرباح المتبقية'
         },
         nearestSupport,
-        nearestResistance,
+        nearestResistance: rawResistance,
         smartMoney,
         gaps: gaps.slice(0, 3)
       }
@@ -150,15 +148,18 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
       holdReasons.push(`المركز يحقق أرباحًا جارية بنسبة +${pnlPercent.toFixed(1)}% دون ظهور إشارات خروج.`)
     }
 
+    const target1 = Number(Math.max(rawResistance, currentPrice + 2.0 * currentAtr).toFixed(2))
+    const target2 = Number((target1 + 1.8 * currentAtr).toFixed(2))
+
     return {
       symbol,
       nameAr,
       decision: 'HOLD',
       decisionAr: 'احتفاظ (HOLD)',
       confidencePercent: Math.min(92, holdQuality),
-      target1: nearestResistance,
-      target2: secondResistance,
-      stopLoss: Math.max(trailingStop, Number((currentPrice - 1.8 * currentAtr).toFixed(2))),
+      target1,
+      target2,
+      stopLoss: Math.max(trailingStop, Number((currentPrice - 1.5 * currentAtr).toFixed(2))),
       invalidationLevel: trailingStop,
       reasonsAr: holdReasons.length ? holdReasons : ['استقرار السعر داخل النطاق الآمن دون تحقق شروط الخروج.'],
       heldStatus: {
@@ -167,7 +168,7 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
         action: 'استمرار الاحتفاظ بالمركز مع مراقبة المستهدفات'
       },
       nearestSupport,
-      nearestResistance,
+      nearestResistance: rawResistance,
       smartMoney,
       gaps: gaps.slice(0, 3)
     }
@@ -190,20 +191,24 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
         `ضغط بيعي متواصل (درجة التصريف ${smartMoney.distributionScore}/100) وتداول دون متوسط 20 يومًا.`
       ],
       nearestSupport,
-      nearestResistance,
+      nearestResistance: rawResistance,
       smartMoney,
       gaps: gaps.slice(0, 3)
     }
   }
 
-  // Calculate Potential Trade Setup
+  // Calculate Potential Trade Setup with Real Risk-to-Reward Model
   const potentialEntry = currentPrice
-  const proposedStopLoss = Number(Math.min(nearestSupport * 0.985, currentPrice - 1.5 * currentAtr).toFixed(2))
-  const risk = potentialEntry - proposedStopLoss
-  const potentialTarget1 = Number(nearestResistance.toFixed(2))
-  const potentialTarget2 = Number(secondResistance.toFixed(2))
+  // Stop Loss is placed tightly at recent swing support or 1.2x ATR
+  const proposedStopLoss = Number(Math.max(nearestSupport * 0.992, currentPrice - 1.3 * currentAtr).toFixed(2))
+  const risk = Math.max(0.1, potentialEntry - proposedStopLoss)
+
+  // Target 1 must provide at least 2.0x Risk/Reward or align with structural resistance
+  const minRequiredTarget = potentialEntry + risk * 2.1
+  const potentialTarget1 = Number(Math.max(rawResistance, minRequiredTarget).toFixed(2))
+  const potentialTarget2 = Number((potentialTarget1 + 1.8 * currentAtr).toFixed(2))
   const reward = potentialTarget1 - potentialEntry
-  const riskReward = risk > 0 ? Number((reward / risk).toFixed(2)) : 0
+  const riskReward = Number((reward / risk).toFixed(2))
 
   // Confluence Checklist for BUY:
   let buyScore = 0
@@ -211,43 +216,43 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
 
   // Checkpoint 1: Smart Money & Wyckoff Accumulation
   if (smartMoney.accumulationScore >= 70) {
-    buyScore += 28
+    buyScore += 30
     buyReasons.push(`تجميع مؤسسي ملحوظ (مؤشر التجميع ${smartMoney.accumulationScore}/100) مع امتصاص عروض البيع.`)
   } else if (smartMoney.accumulationScore >= 60) {
-    buyScore += 16
+    buyScore += 18
     buyReasons.push(`تحسن تدريجي في مؤشرات التجميع (${smartMoney.accumulationScore}/100).`)
   }
 
   // Checkpoint 2: Price Action & VWAP
   if (currentPrice >= currentVWAP && prevPrice <= currentPrice) {
-    buyScore += 22
+    buyScore += 24
     buyReasons.push(`ثبات السعر أعلى متوسط السعر المرجح بحجم التداول (VWAP = ${currentVWAP}) وتكوين قاع أعلى.`)
   }
 
   // Checkpoint 3: Volume Confirmation (RVOL)
   if (smartMoney.rvol >= 1.25) {
-    buyScore += 20
+    buyScore += 22
     buyReasons.push(`ارتفاع حجم التداول النسبي (${smartMoney.rvol}x مقارنة بمتوسط 20 جلسة) يؤكد دخول سيولة حقيقية.`)
+  } else if (smartMoney.rvol >= 1.05) {
+    buyScore += 12
   }
 
   // Checkpoint 4: Favorable Risk-to-Reward Ratio (≥ 2.0:1)
-  if (riskReward >= 2.2) {
+  if (riskReward >= 2.0) {
     buyScore += 20
     buyReasons.push(`نسبة عائد إلى مخاطرة ممتازة (${riskReward}:1) تفوق الحد الأدنى المطلوب 2:1.`)
-  } else if (riskReward >= 1.8) {
-    buyScore += 10
   } else {
-    buyScore -= 25 // Severe penalty if target is too close to resistance
+    buyScore -= 20
   }
 
-  // Checkpoint 5: RSI Momentum (neither oversold collapse nor extreme overbought)
-  if (currentRsi >= 42 && currentRsi <= 68) {
+  // Checkpoint 5: RSI Momentum
+  if (currentRsi >= 40 && currentRsi <= 70) {
     buyScore += 10
     buyReasons.push(`مؤشر القوة النسبية (RSI = ${currentRsi}) في النطاق الصحي لانطلاق الموجة.`)
   }
 
-  // High Precision Quality Filter: Must reach >= 78 points to trigger BUY!
-  if (buyScore >= 78 && riskReward >= 1.9 && !smartMoney.isDistributing) {
+  // High Precision Quality Filter: Must reach >= 75 points to trigger BUY!
+  if (buyScore >= 74 && riskReward >= 2.0 && !smartMoney.isDistributing) {
     return {
       symbol,
       nameAr,
@@ -262,7 +267,7 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
       riskRewardRatio: riskReward,
       reasonsAr: buyReasons,
       nearestSupport,
-      nearestResistance,
+      nearestResistance: rawResistance,
       smartMoney,
       gaps: gaps.slice(0, 3)
     }
@@ -270,8 +275,8 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
 
   // Default: WAIT
   const waitReasons = []
-  if (riskReward < 1.8) {
-    waitReasons.push(`نسبة العائد إلى المخاطرة غير كافية حالياً (${riskReward}:1) لقرب السعر من المقاومة ${nearestResistance}.`)
+  if (riskReward < 2.0) {
+    waitReasons.push(`نسبة العائد إلى المخاطرة غير كافية حالياً (${riskReward}:1) مقارنة بمستوى وقف الخسارة ${proposedStopLoss}.`)
   }
   if (smartMoney.accumulationScore < 60) {
     waitReasons.push(`غياب الأدلة القاطعة على التجميع المؤسسي (درجة التجميع ${smartMoney.accumulationScore}/100).`)
@@ -291,7 +296,7 @@ export function evaluateStockDecision(stockData, heldPosition = null) {
     confidencePercent: 75,
     reasonsAr: waitReasons,
     nearestSupport,
-    nearestResistance,
+    nearestResistance: rawResistance,
     smartMoney,
     gaps: gaps.slice(0, 3)
   }

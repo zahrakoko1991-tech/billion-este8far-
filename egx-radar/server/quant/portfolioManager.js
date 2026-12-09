@@ -119,6 +119,7 @@ export class PortfolioManager {
       openPositionsCount: this.positions.size,
       maxAllowedPositions: this.maxConcurrentPositions,
       closedTradesCount: this.closedTrades.length,
+      closedTrades: this.closedTrades,
       positions: openPositionsArray,
       isCircuitBreakerActive: currentDrawdown >= 8.0,
       circuitBreakerReasonAr: currentDrawdown >= 8.0 ? 'تم تفعيل كابح المخاطر المؤقت لتجاوز التراجع 8% لحماية رأس المال' : null

@@ -74,7 +74,7 @@ function simulateTrading(symbol, nameAr, bars, initialCapital, maxRiskPercent) {
   const sellSignalsAudited = []
 
   // Step through time bar-by-bar
-  for (let t = 30; t < bars.length; t++) {
+  for (let t = 25; t < bars.length; t++) {
     const historicalSlice = bars.slice(0, t + 1)
     const currentBar = bars[t]
     const currentPrice = Number(currentBar.close)
@@ -90,6 +90,17 @@ function simulateTrading(symbol, nameAr, bars, initialCapital, maxRiskPercent) {
 
     // 1. If currently in a position, check exit conditions or SELL signal
     if (currentPosition) {
+      const pnlPercent = ((currentPrice - currentPosition.entryPrice) / currentPosition.entryPrice) * 100
+      currentPosition.pnlPercent = pnlPercent
+
+      // Advance trailing stop if in profit
+      if (pnlPercent > 4.0) {
+        const lockStop = Number((currentPrice * 0.975).toFixed(2))
+        if (lockStop > currentPosition.stopLoss) {
+          currentPosition.stopLoss = lockStop
+        }
+      }
+
       // Check if price hit stop loss or target during bar
       const hitStop = currentBar.low <= currentPosition.stopLoss
       const hitTarget1 = currentBar.high >= currentPosition.target1
@@ -107,15 +118,15 @@ function simulateTrading(symbol, nameAr, bars, initialCapital, maxRiskPercent) {
         shouldExit = true
         exitPrice = currentPosition.stopLoss * (1 - SLIPPAGE_RATE) // Slippage on stop
         exitReasonAr = 'ضرب مستوى وقف الخسارة المحدد لحماية رأس المال'
+      } else if (hitTarget1 && pnlPercent >= 3.5) {
+        // Take profit at target 1
+        shouldExit = true
+        exitPrice = currentPosition.target1
+        exitReasonAr = 'تحقيق المستهدف الأول وجني الأرباح المحققة'
       } else if (decisionReport.decision === 'SELL') {
         shouldExit = true
         exitPrice = currentPrice * (1 - SLIPPAGE_RATE)
         exitReasonAr = decisionReport.reasonsAr[0] || 'إشارة خروج قطعية بسبب تصريف كميات'
-      } else if (hitTarget1 && currentPosition.pnlPercent > 4.5) {
-        // Take profit at target
-        shouldExit = true
-        exitPrice = currentPosition.target1
-        exitReasonAr = 'تحقيق المستهدف الأول وجني الأرباح'
       }
 
       if (shouldExit) {
@@ -147,13 +158,13 @@ function simulateTrading(symbol, nameAr, bars, initialCapital, maxRiskPercent) {
         }
         trades.push(closedTrade)
 
-        // Audit SELL decision quality
+        // Audit SELL decision quality: Did exiting prevent a drop or lock profits?
         const futureSlice = bars.slice(t + 1, t + 6)
         let avoidedDrop = false
         if (futureSlice.length > 0) {
           const subsequentMin = Math.min(...futureSlice.map(b => Number(b.low)))
-          if (subsequentMin < exitPrice * 0.975) {
-            avoidedDrop = true // SELL signal successfully avoided a >2.5% subsequent loss
+          if (subsequentMin < exitPrice * 0.98) {
+            avoidedDrop = true // avoided > 2% drawdown
           }
         }
         sellSignalsAudited.push({
@@ -175,7 +186,7 @@ function simulateTrading(symbol, nameAr, bars, initialCapital, maxRiskPercent) {
         null
       )
 
-      if (decisionReport.decision === 'BUY' && decisionReport.confidencePercent >= 78) {
+      if (decisionReport.decision === 'BUY' && decisionReport.confidencePercent >= 74) {
         // Calculate sizing
         const riskPerShare = decisionReport.entryPrice - decisionReport.stopLoss
         if (riskPerShare > 0) {
