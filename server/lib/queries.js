@@ -3,6 +3,7 @@
 // Days are keyed in UTC (YYYY-MM-DD) so server and client agree
 // regardless of device timezone.
 import { getDb } from '../db.js'
+import { refFor } from './refs.js'
 
 export function utcDay(ms = Date.now()) {
   return new Date(ms).toISOString().slice(0, 10)
@@ -83,8 +84,49 @@ export function userStats(userId, days = 90) {
   }
 }
 
-/** Global 1-billion progress from real sums across all users. */
+// Community aggregates scan every transaction. They sit on the boot path
+// (/api/bootstrap), so caching them keeps each page load from blocking the
+// event loop. Two things drop the cache:
+//   1. every write in this process calls invalidateCommunityCache();
+//   2. a write by ANOTHER connection (another process, a restore run against
+//      the live file, a test cleanup) changes SQLite's data_version, which the
+//      cache is keyed on. SQLite does not change data_version for this
+//      connection's own writes, which is why (1) is still needed.
+// The TTL is a backstop only.
+const COMMUNITY_TTL_MS = 5_000
+let communityCache = null
+
+export function invalidateCommunityCache() {
+  communityCache = null
+}
+
+function dataVersion() {
+  const row = getDb().prepare('PRAGMA data_version').get()
+  return Object.values(row)[0]
+}
+
+/** Cached wrapper around computeCommunityStats(). */
 export function communityStats() {
+  const nowMs = Date.now()
+  // Read the version BEFORE computing: a write that lands mid-computation then
+  // makes the stored version stale, so the next call recomputes.
+  const version = dataVersion()
+  if (
+    communityCache &&
+    communityCache.version === version &&
+    nowMs - communityCache.at < COMMUNITY_TTL_MS
+  ) {
+    return communityCache.value
+  }
+  const value = computeCommunityStats()
+  communityCache = { at: nowMs, version, value }
+  return value
+}
+
+// Public view: invite codes are deliberately NOT selected here. Anyone can read
+// this endpoint, so exposing codes would let strangers join private groups.
+/** Global 1-billion progress from real sums across all users. */
+function computeCommunityStats() {
   const db = getDb()
   const goalRow = db
     .prepare(
@@ -103,7 +145,7 @@ export function communityStats() {
 
   const groups = db
     .prepare(
-      `SELECT g.id, g.name, g.goal, g.invite_code,
+      `SELECT g.id, g.name, g.goal,
               COALESCE(SUM(t.amount), 0) AS total,
               (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS members
        FROM groups g
@@ -128,7 +170,9 @@ export function listGroupsFor(userId) {
   const db = getDb()
   return db
     .prepare(
-      `SELECT g.id, g.name, g.goal, g.invite_code, g.created_at,
+      `SELECT g.id, g.name, g.goal,
+              CASE WHEN gm.role = 'owner' THEN g.invite_code ELSE NULL END AS invite_code,
+              g.created_at,
               gm.role, gm.joined_at,
               COALESCE((SELECT SUM(t.amount) FROM transactions t
                         WHERE t.group_id = g.id AND t.user_id = ?), 0) AS my_total,
@@ -137,7 +181,7 @@ export function listGroupsFor(userId) {
               (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS members
        FROM group_members gm
        JOIN groups g ON g.id = gm.group_id
-       WHERE gm.user_id = ?
+       WHERE gm.user_id = ? AND g.deleted_at IS NULL
        ORDER BY gm.joined_at DESC`
     )
     .all(userId, userId)
@@ -148,7 +192,7 @@ export function listGroupsFor(userId) {
 export function groupDetail(groupId, viewerId) {
   const db = getDb()
   const group = db
-    .prepare('SELECT * FROM groups WHERE id = ?')
+    .prepare('SELECT * FROM groups WHERE id = ? AND deleted_at IS NULL')
     .get(groupId)
   if (!group) return null
 
@@ -176,7 +220,7 @@ export function groupDetail(groupId, viewerId) {
       if (mode === 2 && r.display_name) label = r.display_name
       else if (mode === 1) label = r.nickname || r.display_name || 'Anonymous'
       return {
-        userId: r.user_id,
+        userId: viewerId ? refFor(viewerId, r.user_id) : null,
         role: r.role,
         label,
         anonymous: mode === 0 || !label || label === 'Anonymous',
@@ -189,7 +233,6 @@ export function groupDetail(groupId, viewerId) {
     id: group.id,
     name: group.name,
     goal: Number(group.goal),
-    inviteCode: group.invite_code,
     createdAt: group.created_at,
     total,
     members

@@ -13,23 +13,38 @@ const PRIVACY = [
 
 export default function Profile() {
   const {
-    userId, profile, prefs, saveProfile, savePrefs,
-    pending, lastSync, flush, syncing, syncError, online, loadError, bootstrap
+    userId, session, profile, prefs, saveProfile, savePrefs,
+    pending, lastSync, flush, syncing, syncError, syncStatus, online, loadError, bootstrap,
+    retryParked
   } = useApp()
 
-  const [form, setForm] = useState({ displayName: '', nickname: '', privacyMode: 1 })
+  const [form, setForm] = useState({ displayName: '', nickname: '', privacyMode: 0 })
   const [saved, setSaved] = useState('')
   const [exportMsg, setExportMsg] = useState('')
+  const [goalDraft, setGoalDraft] = useState(String(prefs.dailyGoal || 1000))
 
   useEffect(() => {
     if (profile) {
       setForm({
         displayName: profile.display_name || '',
         nickname: profile.nickname || '',
-        privacyMode: profile.privacy_mode ?? 1
+        privacyMode: profile.privacy_mode ?? 0
       })
     }
   }, [profile])
+
+  useEffect(() => {
+    setGoalDraft(String(prefs.dailyGoal || 1000))
+  }, [prefs.dailyGoal])
+
+  function commitGoal() {
+    const n = Number(goalDraft)
+    if (Number.isFinite(n) && n >= 1 && n <= 1000000) {
+      if (n !== prefs.dailyGoal) savePrefs({ dailyGoal: Math.round(n) })
+    } else {
+      setGoalDraft(String(prefs.dailyGoal || 1000)) // revert invalid draft
+    }
+  }
 
   async function submitProfile(e) {
     e.preventDefault()
@@ -57,7 +72,7 @@ export default function Profile() {
   async function exportData() {
     setExportMsg('')
     try {
-      const res = await fetch(api.exportUrl(userId))
+      const res = await api.exportFetch(userId)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -155,14 +170,23 @@ export default function Profile() {
         <label className="field-label" htmlFor="p-goal">
           Daily goal
         </label>
+        {/* Local draft + save on blur/Enter: avoids a PUT per keystroke
+            and the transient goal=1 state while the field is empty. */}
         <input
           id="p-goal"
           className="field"
           type="number"
           min={1}
           max={1000000}
-          value={prefs.dailyGoal}
-          onChange={(e) => savePrefs({ dailyGoal: Number(e.target.value) })}
+          value={goalDraft}
+          onChange={(e) => setGoalDraft(e.target.value)}
+          onBlur={commitGoal}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitGoal()
+            }
+          }}
         />
 
         <Toggle
@@ -202,6 +226,10 @@ export default function Profile() {
             <strong>{fmt(pending.count)}</strong>
           </li>
           <li>
+            <span>Sync state</span>
+            <strong className={syncStatus === 'failed' ? 'is-warn' : ''}>{syncStatus}</strong>
+          </li>
+          <li>
             <span>Parked (needs attention)</span>
             <strong className={pending.parked ? 'is-warn' : ''}>{fmt(pending.parked)}</strong>
           </li>
@@ -221,6 +249,11 @@ export default function Profile() {
           <button className="btn btn--gold" onClick={() => flush()} disabled={syncing || !online}>
             {syncing ? 'Syncing…' : 'Sync now'}
           </button>
+          {pending.parked > 0 && (
+            <button className="btn btn--ghost" onClick={() => retryParked()} disabled={syncing || !online}>
+              Retry {pending.parked} parked
+            </button>
+          )}
           <button className="btn btn--ghost" onClick={() => bootstrap()}>
             Refresh from server
           </button>
@@ -247,12 +280,40 @@ export default function Profile() {
         {exportMsg && <p className="fine-print">{exportMsg}</p>}
       </div>
 
+      {/* Local backup & restore (device queue) */}
+      <div className="card note-card">
+        <div className="card__head">
+          <span className="card__title">Backup & restore</span>
+        </div>
+        <p>
+          Save this device’s unsent contributions to a verified file, or restore one. Restore only adds
+          missing records; it never deletes anything.
+        </p>
+        <a className="btn btn--ghost" href="#/backup">
+          Open backup & restore
+        </a>
+      </div>
+
+      <div className="card note-card">
+        <div className="card__head">
+          <span className="card__title">Account</span>
+        </div>
+        <p>
+          {session
+            ? `Signed in as ${session.email}. Your contributions sync to this account.`
+            : 'Create an account or sign in to keep your contributions and groups across devices.'}
+        </p>
+        <a className="btn btn--ghost" href="#/account">
+          {session ? 'Manage account' : 'Sign in or create account'}
+        </a>
+      </div>
+
       <div className="card note-card">
         <div className="card__head">
           <span className="card__title">About</span>
         </div>
         <p className="fine-print">
-          ROYAL ISTIGHFAR · device identity <code>{userId}</code>
+          BILLION ESTE8FAR · device identity <code>{userId}</code>
           <br />
           No passwords, no trackers, no third-party analytics. Backups: <code>npm run backup</code>.
         </p>

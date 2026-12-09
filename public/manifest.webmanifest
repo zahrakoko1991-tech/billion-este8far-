@@ -1,6 +1,6 @@
 {
-  "name": "ROYAL ISTIGHFAR",
-  "short_name": "Royal Istighfar",
+  "name": "BILLION ESTE8FAR",
+  "short_name": "Billion Este8far",
   "description": "A private, offline-first Istighfar counter toward the collective One Billion goal.",
   "id": "/",
   "start_url": "/",
@@ -17,7 +17,25 @@
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [

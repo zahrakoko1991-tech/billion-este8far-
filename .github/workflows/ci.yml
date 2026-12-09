@@ -1,0 +1,248 @@
+name: CI
+
+# The single authoritative CI workflow. Replaces the two earlier PR workflows
+# (PR #2 and PR #3 each had a different subset of gates). Every gate from both
+# branches is kept; none is skipped with `|| true`.
+#
+# Runs on pull requests and on pushes to main (not every branch: that doubled
+# every pull request run). It deploys only to STAGING, and only on a manual
+# dispatch with deploy_staging=true, after every gate above has passed.
+# Production is never deployed from this file.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: 'Deploy the Worker to STAGING after all gates pass'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build · unit · queue · stress · offline · API · sync · backup · PWA
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22 (node:sqlite requires 22.5+)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (clean)
+        run: npm ci
+
+      - name: Apply migrations to a fresh database (idempotent)
+        run: npm run migrate
+
+      - name: Production build
+        run: npm run build
+
+      - name: Unit tests (migrations · stats · streaks · privacy · achievements)
+        run: npm run test:unit
+
+      - name: Offline queue tests (enqueue · dedupe · sums · parked)
+        run: npm run test:queue
+
+      - name: Validate PWA configuration
+        run: npm run validate:pwa
+
+      - name: Configuration test (API base rules, CORS allowlist)
+        run: npm run test:config
+
+      - name: Rate limiter test (expiry, sweeping, 50,000-entry cap)
+        run: npm run test:ratelimit
+
+      - name: Backup and restore test (export, verify, duplicates, interruption, sync)
+        run: npm run test:backup
+
+      - name: Legacy data recovery test (legacy export file restores; add-only; interruption; tampering refused)
+        run: npm run test:legacy
+
+      - name: Sync recovery test (outages, lost acks, reloads, exactly-once)
+        run: npm run test:sync
+
+      - name: Start API server in background
+        run: |
+          node server/index.js > server.log 2>&1 &
+          echo "SERVER_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Wait for server health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8787/api/health > /dev/null; then
+              echo "server healthy after ${i}s"; exit 0
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "server exited early:"; cat server.log; exit 1
+            fi
+            sleep 1
+          done
+          echo "server never became healthy:"; cat server.log; exit 1
+
+      - name: API verification suite (28 checks)
+        run: npm run verify
+
+      - name: Account and session tests against the running server (auth, revocation, hashing, rate limits)
+        run: npm run test:accounts
+
+      - name: Ownership tests (cross-account access refused, sessions, private group invite codes)
+        run: npm run test:ownership
+
+      - name: Friends, blocks and groups tests (authz, privacy, role escalation, invitation abuse, concurrent membership)
+        # Own server and fresh database: the registration limit is per IP per minute,
+        # and the earlier suites use most of that budget.
+        run: |
+          DB_FILE="$RUNNER_TEMP/social.db" PORT=8790 node server/index.js > social-server.log 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8790/api/health > /dev/null && break; sleep 1; done
+          DB_FILE="$RUNNER_TEMP/social.db" API_BASE=http://127.0.0.1:8790 npm run test:social
+          RC=$?
+          kill $SERVER_PID 2>/dev/null
+          exit $RC
+
+      - name: Competitions, rankings, anti-fraud, admin and notifications tests
+        # Own server and fresh database, same reason as the friends step above.
+        run: |
+          DB_FILE="$RUNNER_TEMP/compete.db" PORT=8791 node server/index.js > compete-server.log 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8791/api/health > /dev/null && break; sleep 1; done
+          DB_FILE="$RUNNER_TEMP/compete.db" API_BASE=http://127.0.0.1:8791 npm run test:compete
+          RC=$?
+          kill $SERVER_PID 2>/dev/null
+          exit $RC
+
+      - name: Counter integrity stress test against the running server (1 / 100 / 1000 · duplicates · concurrency)
+        run: npm run test:stress
+
+      - name: Offline → reconnect → sync simulation (against the running server)
+        run: npm run test:offline
+
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+            kill -TERM "$SERVER_PID"
+          fi
+          echo "--- server log tail ---"
+          tail -n 50 server.log 2>/dev/null || echo "(no server.log)"
+
+  # Manual only. Checks the PUBLISHED production URL, read from a repository
+  # variable. No default: if the variable is unset, this job fails loudly.
+  production-health:
+    name: Production HTTPS health (manual dispatch only)
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging != true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify production API URL over HTTPS
+        env:
+          URL: ${{ vars.PRODUCTION_API_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$URL" ]; then
+            echo "::error::Repository variable PRODUCTION_API_URL is not set. Nothing was checked."
+            exit 1
+          fi
+          case "$URL" in
+            https://*) ;;
+            *) echo "::error::URL must be https://"; exit 1 ;;
+          esac
+          case "$URL" in
+            *.e2b.app*) echo "::error::Sandbox hosts are not production."; exit 1 ;;
+          esac
+          # curl WITHOUT -k: a certificate failure aborts here.
+          SHELL_LINE=$(curl -sS -o /dev/null --max-time 30 --retry 3 \
+            -w 'app-shell http=%{http_code} tls_verify=%{ssl_verify_result}' "$URL/")
+          echo "::notice::$SHELL_LINE"
+          curl -sS -o /tmp/health.json --max-time 30 --retry 3 \
+            -w 'api-health http=%{http_code} tls_verify=%{ssl_verify_result}\n' \
+            "$URL/api/health" > /tmp/curl-w.txt
+          echo "::notice::$(cat /tmp/curl-w.txt)"
+          grep -q '"ok":true' /tmp/health.json || { echo "::error::health body: $(cat /tmp/health.json)"; exit 1; }
+          curl -sS -D - -o /dev/null --max-time 30 "$URL/api/health" > /tmp/hdrs
+          grep -qi '^x-frame-options: DENY' /tmp/hdrs || { echo "::error::missing XFO"; exit 1; }
+          grep -qi '^x-content-type-options: nosniff' /tmp/hdrs || { echo "::error::missing nosniff"; exit 1; }
+          grep -qi '^content-security-policy:' /tmp/hdrs || { echo "::error::missing CSP"; exit 1; }
+          echo "PASS: HTTPS reachable, certificate valid, health ok, security headers present."
+
+  worker-gate:
+    name: Cloudflare Worker · real server code · API suites on a fresh Worker per suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and build the web app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Bundle the Worker from the real server code
+        run: |
+          cd cloudflare
+          npm ci
+          node build.mjs
+
+      - name: Worker gate (end-to-end API, verify, accounts, ownership, compete-free suites, stress)
+        run: node cloudflare/worker-gate.mjs
+
+  android-config:
+    name: Android brand kit · release blockers · validator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VITE_API_BASE: https://api-config-check.invalid
+      ANDROID_BUILD: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24 (Capacitor CLI 9.1)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install and build the web app
+        run: |
+          npm ci
+          npm run build
+          npm run validate:pwa
+
+      - name: Generate Android project (config only, no Gradle) and apply brand kit
+        run: |
+          npm install --no-save "@capacitor/core@^9.1.1" "@capacitor/cli@^9.1.1" "@capacitor/android@^9.1.1"
+          npx cap add android > cap.log 2>&1 || { tail -n 60 cap.log; exit 1; }
+          node scripts/android-brand.mjs
+
+      - name: Validate Android configuration
+        run: node scripts/validate-android.mjs
+
+  deploy-staging:
+    name: Deploy to staging (manual dispatch with deploy_staging=true)
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging == true
+    needs: [test, worker-gate]
+    uses: ./.github/workflows/deploy-staging.yml
+    secrets: inherit

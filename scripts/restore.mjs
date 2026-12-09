@@ -8,8 +8,25 @@
 // Usage: npm run restore -- backups/royal-istighfar-<ts>.db [--force]
 import fs from 'node:fs'
 import path from 'node:path'
+import net from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import { DB_FILE, ROOT } from '../server/db.js'
+
+// A running server holds the database open. Renaming the file under it would
+// make it keep writing to the archived copy, so refuse while anything listens.
+function serverIsListening(port) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: '127.0.0.1', port: Number(port) })
+    sock.setTimeout(1000)
+    sock.once('connect', () => (sock.destroy(), resolve(true)))
+    sock.once('timeout', () => (sock.destroy(), resolve(false)))
+    sock.once('error', () => resolve(false))
+  })
+}
+if (await serverIsListening(process.env.PORT || 8787)) {
+  console.error(`✗ A server is listening on port ${process.env.PORT || 8787}. Stop it (SIGTERM) before restoring.`)
+  process.exit(4)
+}
 
 const args = process.argv.slice(2).filter((a) => a !== '--force')
 const force = process.argv.includes('--force')

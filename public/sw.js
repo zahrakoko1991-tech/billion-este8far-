@@ -1,4 +1,4 @@
-/* ROYAL ISTIGHFAR — service worker
+/* BILLION ESTE8FAR — service worker
  *
  * Strategy:
  *  - App shell (html/js/css/fonts/icon): precache on install, cache-first

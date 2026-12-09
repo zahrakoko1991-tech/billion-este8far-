@@ -1,0 +1,14 @@
+{
+  "appId": "com.zahrakoko.billioneste8far",
+  "appName": "BILLION ESTE8FAR",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#070709",
+    "webContentsDebuggingEnabled": false
+  }
+}
