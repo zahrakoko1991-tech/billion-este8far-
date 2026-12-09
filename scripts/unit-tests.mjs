@@ -142,6 +142,24 @@ test('communityStats: real sums, fixed 1B goal, contributor count', () => {
   assert.ok(after.total < after.goal, 'global total never fabricated toward the goal')
 })
 
+test('communityStats: a write by ANOTHER connection is visible at once (no stale cache)', async () => {
+  // Simulates a restore or cleanup run from another process against the live file.
+  const { DatabaseSync } = await import('node:sqlite')
+  const { DB_FILE } = await import('../server/db.js')
+  const before = queries.communityStats()
+  const other = new DatabaseSync(DB_FILE)
+  other.exec('PRAGMA busy_timeout = 5000;')
+  other
+    .prepare(
+      `INSERT INTO transactions (id, user_id, amount, source, dhikr, group_id, created_at, received_at)
+       VALUES (?, 'unit-external-writer', 7, 'counter', '', NULL, ?, ?)`
+    )
+    .run('ext-' + Date.now(), dayMs(0), dayMs(0))
+  other.close()
+  const after = queries.communityStats()
+  assert.equal(after.total, before.total + 7, 'external write seen without waiting for TTL')
+})
+
 // ── group privacy ──────────────────────────────────────────────
 test('groupDetail: privacy modes enforced server-side', () => {
   const now = Date.now()

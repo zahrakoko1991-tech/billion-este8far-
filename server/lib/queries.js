@@ -85,8 +85,13 @@ export function userStats(userId, days = 90) {
 
 // Community aggregates scan every transaction. They sit on the boot path
 // (/api/bootstrap), so caching them keeps each page load from blocking the
-// event loop. Every write in this process calls invalidateCommunityCache(),
-// so reads right after a write are still exact.
+// event loop. Two things drop the cache:
+//   1. every write in this process calls invalidateCommunityCache();
+//   2. a write by ANOTHER connection (another process, a restore run against
+//      the live file, a test cleanup) changes SQLite's data_version, which the
+//      cache is keyed on. SQLite does not change data_version for this
+//      connection's own writes, which is why (1) is still needed.
+// The TTL is a backstop only.
 const COMMUNITY_TTL_MS = 5_000
 let communityCache = null
 
@@ -94,12 +99,26 @@ export function invalidateCommunityCache() {
   communityCache = null
 }
 
+function dataVersion() {
+  const row = getDb().prepare('PRAGMA data_version').get()
+  return Object.values(row)[0]
+}
+
 /** Cached wrapper around computeCommunityStats(). */
 export function communityStats() {
   const nowMs = Date.now()
-  if (communityCache && nowMs - communityCache.at < COMMUNITY_TTL_MS) return communityCache.value
+  // Read the version BEFORE computing: a write that lands mid-computation then
+  // makes the stored version stale, so the next call recomputes.
+  const version = dataVersion()
+  if (
+    communityCache &&
+    communityCache.version === version &&
+    nowMs - communityCache.at < COMMUNITY_TTL_MS
+  ) {
+    return communityCache.value
+  }
   const value = computeCommunityStats()
-  communityCache = { at: nowMs, value }
+  communityCache = { at: nowMs, version, value }
   return value
 }
 
