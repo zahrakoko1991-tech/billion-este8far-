@@ -37,7 +37,7 @@ try {
   ok('manifest parses as JSON', false, err.message)
 }
 if (manifest) {
-  ok('manifest.name present', typeof manifest.name === 'string' && manifest.name.includes('ISTIGHFAR'), manifest.name)
+  ok('manifest.name present', typeof manifest.name === 'string' && manifest.name === 'BILLION ESTE8FAR', manifest.name)
   ok('manifest.start_url = /', manifest.start_url === '/')
   ok('manifest.display = standalone', manifest.display === 'standalone')
   ok('manifest.theme_color set', /^#[0-9a-f]{6}$/i.test(manifest.theme_color || ''), manifest.theme_color)

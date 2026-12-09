@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ROYAL ISTIGHFAR — API + static server.
+// BILLION ESTE8FAR (بليون استغفار) — API + static server.
 // - Runs pending migrations automatically on boot (idempotent).
 // - Serves the built PWA from dist/ behind the same origin as /api.
 // - POST /api/increments is idempotent: client UUIDs are the keys.
@@ -10,6 +10,16 @@ import express from 'express'
 import { getDb, tx, ROOT, MIGRATIONS_DIR } from './db.js'
 import { runMigrations } from './lib/migrate.js'
 import { createRateLimiter } from './lib/rateLimit.js'
+import {
+  SESSION_TTL_MS,
+  normalizeEmail,
+  passwordProblem,
+  hashPassword,
+  verifyPassword,
+  newToken,
+  hashToken,
+  newId
+} from './lib/auth.js'
 import {
   userStats,
   communityStats,
@@ -95,7 +105,7 @@ app.use('/api', (req, res, next) => {
   if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'content-type')
+    res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization')
     res.setHeader('Access-Control-Max-Age', '600')
     res.setHeader('Vary', 'Origin')
   }
@@ -487,6 +497,164 @@ app.post('/api/groups/:id/leave', (req, res) => {
 })
 
 // ── Data export (the user owns their data) ────────────────────
+// ── accounts ──────────────────────────────────────────────────
+// Login is opt-in: existing device-id routes keep working unchanged. Account
+// routes issue opaque bearer sessions. Enforcing sessions on the data routes
+// is a separate step (it needs the sign-in screen first).
+const TOKEN_RE = /^[A-Za-z0-9_-]{20,100}$/
+const DUMMY_HASH = hashPassword('dummy-password-for-timing-1')
+
+function clientIp(req) {
+  return String(req.ip || req.socket?.remoteAddress || 'unknown')
+}
+
+function authLimit(bucket, key, max) {
+  return limiterFor(bucket, max).hit(key, 1)
+}
+
+function createSession(accountId, req) {
+  const token = newToken()
+  const now = Date.now()
+  db.prepare(
+    `INSERT INTO sessions (token_hash, account_id, created_at, last_seen_at, expires_at, user_agent)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    hashToken(token),
+    accountId,
+    now,
+    now,
+    now + SESSION_TTL_MS,
+    String(req.headers['user-agent'] || '').slice(0, 200)
+  )
+  return { token, expiresAt: now + SESSION_TTL_MS }
+}
+
+/** Resolve the bearer token to a live session. Returns null if absent/invalid. */
+function sessionFrom(req) {
+  const h = String(req.headers.authorization || '')
+  const m = /^Bearer (.+)$/.exec(h)
+  if (!m || !TOKEN_RE.test(m[1])) return null
+  const tokenHash = hashToken(m[1])
+  const row = db
+    .prepare(
+      `SELECT s.token_hash, s.account_id, a.user_id, a.email, a.created_at AS account_created_at
+         FROM sessions s JOIN accounts a ON a.id = s.account_id
+        WHERE s.token_hash = ?
+          AND s.revoked_at IS NULL
+          AND s.expires_at > ?
+          AND a.disabled_at IS NULL`
+    )
+    .get(tokenHash, Date.now())
+  if (!row) return null
+  db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?').run(Date.now(), tokenHash)
+  return row
+}
+
+function requireSession(req, res) {
+  const sess = sessionFrom(req)
+  if (!sess) {
+    res.setHeader('WWW-Authenticate', 'Bearer')
+    bad(res, 'Sign-in required', 401)
+    return null
+  }
+  return sess
+}
+
+app.post('/api/auth/register', (req, res) => {
+  if (!authLimit('auth-register', clientIp(req), 10)) return bad(res, 'Too many attempts. Try again later.', 429)
+  const email = normalizeEmail(req.body?.email)
+  if (!email) return bad(res, 'Enter a valid email address')
+  const problem = passwordProblem(req.body?.password)
+  if (problem) return bad(res, problem)
+  const userId = String(req.body?.userId ?? '')
+  if (!ID_RE.test(userId)) return bad(res, 'Invalid or missing userId')
+
+  if (db.prepare('SELECT 1 FROM accounts WHERE email = ?').get(email)) {
+    return bad(res, 'This email is already registered', 409)
+  }
+  if (db.prepare('SELECT 1 FROM accounts WHERE user_id = ?').get(userId)) {
+    return bad(res, 'This device already has an account', 409)
+  }
+  ensureUser(userId)
+  const now = Date.now()
+  const accountId = newId('acc')
+  try {
+    db.prepare(
+      `INSERT INTO accounts (id, user_id, email, password_hash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(accountId, userId, email, hashPassword(req.body.password), now, now)
+  } catch (err) {
+    if (String(err?.message).includes('UNIQUE')) return bad(res, 'Could not create account', 409)
+    throw err
+  }
+  const sess = createSession(accountId, req)
+  res.status(201).json({ token: sess.token, expiresAt: sess.expiresAt, userId, email })
+})
+
+app.post('/api/auth/login', (req, res) => {
+  const email = normalizeEmail(req.body?.email)
+  const password = typeof req.body?.password === 'string' ? req.body.password : ''
+  if (!authLimit('auth-login-ip', clientIp(req), 30)) return bad(res, 'Too many attempts. Try again later.', 429)
+  if (email && !authLimit('auth-login-email', email, 10)) {
+    return bad(res, 'Too many attempts. Try again later.', 429)
+  }
+  const acc = email
+    ? db.prepare('SELECT id, user_id, email, password_hash, disabled_at FROM accounts WHERE email = ?').get(email)
+    : null
+  // Same work whether or not the account exists (no user enumeration by timing).
+  const valid = verifyPassword(password || 'x', acc ? acc.password_hash : DUMMY_HASH)
+  if (!acc || !valid) return bad(res, 'Invalid email or password', 401)
+  if (acc.disabled_at) return bad(res, 'This account is disabled. Contact support.', 403)
+  const sess = createSession(acc.id, req)
+  res.json({ token: sess.token, expiresAt: sess.expiresAt, userId: acc.user_id, email: acc.email })
+})
+
+app.get('/api/auth/me', (req, res) => {
+  const sess = requireSession(req, res)
+  if (!sess) return
+  res.json({ userId: sess.user_id, email: sess.email, accountCreatedAt: sess.account_created_at })
+})
+
+app.post('/api/auth/logout', (req, res) => {
+  const sess = requireSession(req, res)
+  if (!sess) return
+  db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ?').run(Date.now(), sess.token_hash)
+  res.json({ ok: true })
+})
+
+app.post('/api/auth/logout-all', (req, res) => {
+  const sess = requireSession(req, res)
+  if (!sess) return
+  const r = db
+    .prepare('UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL')
+    .run(Date.now(), sess.account_id)
+  res.json({ ok: true, revoked: Number(r.changes) })
+})
+
+app.post('/api/auth/change-password', (req, res) => {
+  const sess = requireSession(req, res)
+  if (!sess) return
+  if (!authLimit('auth-change-pw', sess.account_id, 10)) return bad(res, 'Too many attempts. Try again later.', 429)
+  const current = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : ''
+  const problem = passwordProblem(req.body?.newPassword)
+  if (problem) return bad(res, problem)
+  const acc = db.prepare('SELECT password_hash FROM accounts WHERE id = ?').get(sess.account_id)
+  if (!verifyPassword(current || 'x', acc.password_hash)) return bad(res, 'Current password is incorrect', 401)
+  const now = Date.now()
+  db.prepare('UPDATE accounts SET password_hash = ?, updated_at = ? WHERE id = ?').run(
+    hashPassword(req.body.newPassword),
+    now,
+    sess.account_id
+  )
+  // A password change signs out every OTHER session; this one stays.
+  const r = db
+    .prepare(
+      'UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND token_hash != ? AND revoked_at IS NULL'
+    )
+    .run(now, sess.account_id, sess.token_hash)
+  res.json({ ok: true, otherSessionsRevoked: Number(r.changes) })
+})
+
 app.get('/api/export', (req, res) => {
   const userId = requireUser(req, res)
   if (!userId) return

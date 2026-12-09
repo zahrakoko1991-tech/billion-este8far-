@@ -48,7 +48,7 @@ export default function Achievements() {
 <rect width="1080" height="1350" fill="url(#bg)"/>
 <rect x="40" y="40" width="1000" height="1270" fill="none" stroke="url(#g)" stroke-width="4"/>
 <rect x="58" y="58" width="964" height="1234" fill="none" stroke="url(#g)" stroke-width="1.5" opacity="0.5"/>
-<text x="540" y="180" text-anchor="middle" font-family="Georgia, serif" font-size="34" letter-spacing="14" fill="url(#g)">ROYAL ISTIGHFAR</text>
+<text x="540" y="180" text-anchor="middle" font-family="Georgia, serif" font-size="30" letter-spacing="8" fill="url(#g)">BILLION ESTE8FAR</text>
 <text x="540" y="260" text-anchor="middle" font-family="Georgia, serif" font-size="30" fill="#9A958C">${who} · ${date}</text>
 <path d="M340 310h400" stroke="url(#g)" stroke-width="2"/>
 <path d="M540 300l10 10-10 10-10-10z" fill="url(#g)"/>

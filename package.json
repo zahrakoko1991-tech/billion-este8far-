@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "ROYAL ISTIGHFAR — offline-first luxury Istighfar counter PWA with idempotent sync",
+  "description": "BILLION ESTE8FAR (بليون استغفار) — offline-first luxury Istighfar counter PWA with idempotent sync",
   "scripts": {
     "migrate": "node scripts/migrate.mjs",
     "backup": "node scripts/backup.mjs",
@@ -28,7 +28,8 @@
     "validate:android": "node scripts/validate-android.mjs",
     "backup:schedule": "node scripts/backup-scheduler.mjs",
     "test": "npm run test:unit && npm run test:queue && npm run validate:pwa",
-    "android:sync": "npx cap sync android"
+    "android:sync": "npx cap sync android",
+    "test:accounts": "node scripts/accounts-test.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^9.1.1",

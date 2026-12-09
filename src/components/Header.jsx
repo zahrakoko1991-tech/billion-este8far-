@@ -34,7 +34,7 @@ export default function Header() {
           <img src="/icon.svg" alt="" width="34" height="34" />
         </span>
         <div className="header__titles">
-          <span className="header__wordmark">ROYAL ISTIGHFAR</span>
+          <span className="header__wordmark">BILLION ESTE8FAR</span>
           <span className="header__greeting">
             {greeting()}
             {name ? `, ${name}` : ''}

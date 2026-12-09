@@ -1,4 +1,4 @@
-# ROYAL ISTIGHFAR 👑
+# BILLION ESTE8FAR 👑
 
 A bespoke, luxury **Islamic Istighfar counter** — offline-first Web & PWA in
 Black Onyx & Champagne Gold, plus a native **Android** build, built around
@@ -50,6 +50,7 @@ npm run restore -- backups/<file>.db --force   # restore (archives current DB fi
 npm test                 # unit + queue + PWA validators (no server needed)
 npm run test:backup      # backup/restore, incl. restore→sync (66 checks)
 npm run test:ratelimit   # rate limiter expiry + 50,000-entry cap (21 checks)
+npm run test:accounts    # register/login/logout, revocation, password change, hashing, rate limits (29 checks, server must be running; run once per server start)
 ```
 
 Test data uses run-scoped identities and **cleans up after itself** —
@@ -245,7 +246,7 @@ Tokens in `src/styles/tokens.css`:
 ## Android
 
 The app is packaged with **Capacitor** (`android/`, app id
-`com.zahrakoko.royalistighfar`, name **ROYAL ISTIGHFAR**, minSdk 24,
+`com.zahrakoko.royalistighfar`, name **BILLION ESTE8FAR**, minSdk 24,
 targetSdk 36, permissions: `INTERNET` only).
 
 ### Debug APK (personal testing)

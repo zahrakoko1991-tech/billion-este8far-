@@ -156,6 +156,6 @@ Not run: `validate:android` (needs `android/`); the release workflow (needs sign
 
 ### Still open (owner decisions)
 
-1. **Android application ID.** `build-apk.yml` generates `com.billion.este8far`. PR #2 uses `com.zahrakoko.royalistighfar`. The owner must confirm which ID the installed APK uses. A different ID installs as a separate app and orphans local data. Do not change it until confirmed.
+1. ~~**Android application ID.**~~ Decided by the owner: `com.zahrakoko.royalistighfar`, display name BILLION ESTE8FAR. A new, independent app. The installed old app is not touched. Both workflows now use this ID.
 2. **PR #2 approval.** PR #2 remains open and unmerged.
 3. **`PRODUCTION_API_URL`** must be set by the owner once a real HTTPS host exists.

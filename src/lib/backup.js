@@ -132,7 +132,7 @@ export async function verifyBackup(doc, { now = Date.now() } = {}) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
     return { ok: false, errors: ['File is not a JSON object'], summary }
   }
-  if (doc.format !== BACKUP_FORMAT) errors.push('Not a Royal Istighfar backup file')
+  if (doc.format !== BACKUP_FORMAT) errors.push('Not a BILLION ESTE8FAR backup file')
   if (doc.formatVersion !== BACKUP_FORMAT_VERSION) {
     errors.push(`Unsupported backup version: ${doc.formatVersion}`)
   }

@@ -138,3 +138,26 @@ This design needs owner decisions (see below) before any code is written.
 5. PR #2 and PR #3 must be reconciled before either merges (`docs/CI_RECONCILIATION.md` §5).
    Both are open and unmerged. Neither is merged without your approval.
 6. No production deploy until persistence and restore are verified on the chosen host.
+
+## Turn 5: identity, accounts foundation
+
+Owner decisions applied (final): display name BILLION ESTE8FAR (Arabic: بليون استغفار),
+Android application ID `com.zahrakoko.royalistighfar` (new, independent app; the old
+installed app is not touched), free hosting preferred, no merges or production deploys
+without approval.
+
+| Area | Status | Evidence |
+|---|---|---|
+| Identity: display name, PWA manifest, page title, Android build config (both workflows), legal pages | IMPLEMENTED and LOCALLY TESTED. Storage keys (`ri_*`) and the backup file format identifier are unchanged, so existing local data and backup files still work. | `validate:pwa` 43/43 on a fresh build |
+| Accounts backend: register, login, logout, logout-all, me, change password. scrypt passwords, hashed session tokens, 30-day sessions, generic login errors, per-email and per-IP rate limits. Registration keeps the device's existing data. | IMPLEMENTED and LOCALLY TESTED | `npm run test:accounts` 29/29. A mutant that ignores revocation fails 3 checks, so the test catches it. |
+| Regression run (merged code) | verify 28/28, stress 9/9, offline 10/10, unit 13/13, queue, config, ratelimit, backup, sync, build all pass | local, fresh DB |
+
+**Not done in this turn (honest list):**
+- No sign-in, register, or account screen in the app yet. Accounts exist only in the API.
+- Existing data routes (`/api/increments`, groups, and so on) still trust the device id and do not require a session. Enforcing sessions on them comes after the sign-in screen, since it would break the current app.
+- Password reset and email verification need an email provider, which is not configured. No provider has been chosen, and nothing is sent.
+- Account deletion policy and data export for accounts are not implemented.
+- Friends, group roles, invite approval, competitions, anti-fraud, admin dashboard, notifications, prizes: NOT STARTED.
+- Cloudflare Worker PoC does not yet include the account routes (it is still a PoC, not the live backend).
+- Staging deployment, real-device testing, and a signed release: blocked. The sandbox cannot reach Cloudflare's API or deploy, and no physical device is connected.
+- Privacy and terms pages describe the app as it was. They must be updated for accounts (email and hashed password storage) and reviewed before accounts go live. This is a legal-review item, not a code edit.

@@ -43,7 +43,7 @@ export default function App() {
         <div className="boot-crest" aria-hidden="true">
           <img src="/icon.svg" alt="" width="88" height="88" />
         </div>
-        <p className="boot-word">ROYAL ISTIGHFAR</p>
+        <p className="boot-word">BILLION ESTE8FAR</p>
         <div className="boot-rule" aria-hidden="true" />
       </div>
     )

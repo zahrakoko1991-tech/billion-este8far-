@@ -1,4 +1,4 @@
-# شروط الاستخدام — ROYAL ISTIGHFAR / Terms of Use
+# شروط الاستخدام — BILLION ESTE8FAR / Terms of Use
 
 **السريان:** 2026-12-08 · **Effective:** 2026-12-08
 

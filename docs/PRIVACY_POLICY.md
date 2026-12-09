@@ -1,7 +1,7 @@
-# سياسة الخصوصية — ROYAL ISTIGHFAR / Privacy Policy
+# سياسة الخصوصية — BILLION ESTE8FAR / Privacy Policy
 
-**السريان:** 2026-12-08 · **التطبيق:** ROYAL ISTIGHFAR (أندرويد / ويب)
-**Effective:** 2026-12-08 · **App:** ROYAL ISTIGHFAR (Android / Web)
+**السريان:** 2026-12-08 · **التطبيق:** BILLION ESTE8FAR (أندرويد / ويب)
+**Effective:** 2026-12-08 · **App:** BILLION ESTE8FAR (Android / Web)
 
 ---
 

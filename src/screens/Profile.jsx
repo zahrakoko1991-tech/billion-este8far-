@@ -299,7 +299,7 @@ export default function Profile() {
           <span className="card__title">About</span>
         </div>
         <p className="fine-print">
-          ROYAL ISTIGHFAR · device identity <code>{userId}</code>
+          BILLION ESTE8FAR · device identity <code>{userId}</code>
           <br />
           No passwords, no trackers, no third-party analytics. Backups: <code>npm run backup</code>.
         </p>
