@@ -10,6 +10,10 @@ import express from 'express'
 import { getDb, tx, ROOT, MIGRATIONS_DIR } from './db.js'
 import { registerSocialRoutes } from './lib/social.js'
 import { registerGroupRoutes } from './lib/groups.js'
+import { registerCompetitionRoutes } from './lib/competitions.js'
+import { registerAdminRoutes } from './lib/admin.js'
+import { registerNotificationRoutes } from './lib/notify.js'
+import { afterIngest } from './lib/antifraud.js'
 import { runMigrations } from './lib/migrate.js'
 import { createRateLimiter } from './lib/rateLimit.js'
 import {
@@ -341,6 +345,8 @@ app.post('/api/increments', (req, res) => {
       const r = stmt.run(t.id, userId, t.amount, t.source, t.dhikr, t.groupId, t.createdAt, now)
       applied += Number(r.changes || 0)
     }
+    // Anti-fraud records signals only; it never rejects or alters these rows.
+    afterIngest(d, userId, normalized, now)
   })
 
   invalidateCommunityCache()
@@ -488,6 +494,9 @@ function requireSession(req, res) {
 // ── Friends, blocks and groups (session or device, per route) ──
 registerSocialRoutes(app, { requireSession, authLimit, bad, tx, ensureUser })
 registerGroupRoutes(app, { requireUser, authLimit, bad, ensureUser, cleanStr, clampInt, CODE_RE, ID_RE })
+registerCompetitionRoutes(app, { requireUser, requireSession, authLimit, bad, ensureUser, tx })
+registerAdminRoutes(app, { requireSession, authLimit, bad, tx })
+registerNotificationRoutes(app, { requireUser, bad, getDb, tx })
 
 app.post('/api/auth/register', (req, res) => {
   if (!authLimit('auth-register', clientIp(req), 20)) return bad(res, 'Too many attempts. Try again later.', 429)
@@ -541,7 +550,13 @@ app.post('/api/auth/login', (req, res) => {
 app.get('/api/auth/me', (req, res) => {
   const sess = requireSession(req, res)
   if (!sess) return
-  res.json({ userId: sess.user_id, email: sess.email, accountCreatedAt: sess.account_created_at })
+  const acc = db.prepare('SELECT is_admin FROM accounts WHERE id = ?').get(sess.account_id)
+  res.json({
+    userId: sess.user_id,
+    email: sess.email,
+    accountCreatedAt: sess.account_created_at,
+    isAdmin: acc?.is_admin === 1
+  })
 })
 
 app.post('/api/auth/logout', (req, res) => {

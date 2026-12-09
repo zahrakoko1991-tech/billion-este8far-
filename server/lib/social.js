@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto'
 import { getDb } from '../db.js'
+import { notify } from './notify.js'
 
 export const FRIEND_CODE_RE = /^[A-HJ-NP-Z2-9]{10}$/ // no 0/O/1/I
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -163,15 +164,21 @@ export function registerSocialRoutes(app, ctx) {
           "UPDATE friendships SET status = 'accepted', updated_at = ? WHERE user_a = ? AND user_b = ? AND status = 'pending' AND requested_by = ?"
         )
         .run(now(), a, b, other)
-      if (Number(r.changes) === 1) return res.json({ status: 'accepted', userId: other })
+      if (Number(r.changes) === 1) {
+        notify(db, other, 'friend.accepted', { label: publicLabel(userRow(me)) })
+        return res.json({ status: 'accepted', userId: other })
+      }
       return bad(res, 'Request already sent', 409)
     }
     ensureUser(me)
     try {
-      db.prepare(
-        `INSERT INTO friendships (user_a, user_b, status, requested_by, created_at, updated_at)
-         VALUES (?, ?, 'pending', ?, ?, ?)`
-      ).run(a, b, me, now(), now())
+      tx((d) => {
+        d.prepare(
+          `INSERT INTO friendships (user_a, user_b, status, requested_by, created_at, updated_at)
+           VALUES (?, ?, 'pending', ?, ?, ?)`
+        ).run(a, b, me, now(), now())
+        notify(d, other, 'friend.request', { label: publicLabel(userRow(me)) })
+      })
     } catch (err) {
       if (String(err.message).includes('UNIQUE') || String(err.message).includes('PRIMARY')) {
         return bad(res, 'Request already sent', 409)
@@ -195,6 +202,7 @@ export function registerSocialRoutes(app, ctx) {
       )
       .run(now(), a, b, other)
     if (Number(r.changes) !== 1) return bad(res, 'No pending request from that user', 404)
+    notify(db, other, 'friend.accepted', { label: publicLabel(userRow(me)) })
     res.json({ ok: true })
   })
 

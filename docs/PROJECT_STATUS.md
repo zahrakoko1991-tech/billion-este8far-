@@ -227,3 +227,23 @@ Built on the session model above. Groups that predate accounts keep working in d
 - No staging deployment, no real-device test, no email.
 
 **Still missing (next steps, in order):** browser click-through of the Friends/Circles screens; Worker parity for social routes; competitions; rankings; anti-fraud; admin dashboard; notifications.
+
+## Turn 6 (continued): competitions, rankings, anti-fraud, admin, notifications
+
+Built and tested (server + API tests + Arabic RTL screens):
+
+- **Competitions** (`server/lib/competitions.js`, migration `004_compete.sql`): global (admin-created) and group (owner/admin-created) competitions with a 1-hour to 90-day window. Join and leave, with a 409 once a competition has ended or been cancelled. Group competitions are visible only to group members. Notifications go to group members when a competition is created.
+- **Rankings**: sum of contributions in a week, month, or all-time window, global or friends-only. Anonymous users (privacy 0) and users on a ranking hold are excluded. A user's own total is always shown. Rows carry an opaque per-scope `token` (never an internal user id) and an `isYou` flag.
+- **Anti-fraud** (`server/lib/antifraud.js`): future timestamp (>60s ahead of server receipt), burst (>3000 in 60s by receipt time), daily volume (>100,000 per UTC day). Signals are recorded in `fraud_flags`; contributions are never rejected or deleted. Three open flags in 24h set `ranking_hold` and write an `antifraud.hold` audit row.
+- **Admin** (`server/lib/admin.js`, `scripts/make-admin.mjs`): `is_admin` is granted only by the local script, never by the API. The admin dashboard covers overview, flag review (dismiss or confirm), hold list and clearing holds, global competition create and cancel, and the audit feed. Admins cannot hold their own account.
+- **Notifications** (`server/lib/notify.js`): in-app only. Kinds are allowlisted and `data` keys are restricted. No invite code is ever stored in a notification.
+- **UI**: `src/screens/Competitions.jsx` (contests, rankings, group competition form), `Notifications.jsx`, `Admin.jsx` (admin-only), and `src/lib/compete.js`. Links to them are on the signed-in Account screen. Routes: `#/competitions`, `#/notifications`, `#/admin`.
+
+Tests: `npm run test:compete` (82 checks), added to CI with its own server, port 8791, and fresh DB.
+
+Corrections made during this round:
+- Ranking responses used to expose internal user ids. They now expose opaque tokens only.
+- An admin-route validation error came back as 500 because two `HttpError` classes existed. There is now one shared class.
+- The social re-friend check was a no-op assertion. It is now a real check against `/api/social`.
+
+Not yet verified: the signed-in screens in a real browser (no Chromium download in this sandbox). Only server-rendered markup and the API tests are verified.

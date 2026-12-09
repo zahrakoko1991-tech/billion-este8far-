@@ -1659,3 +1659,20 @@ select.field { appearance: none; cursor: pointer; }
   border-color: rgba(200, 80, 60, 0.35);
 }
 .invite-card .action-pair { margin-top: 10px; }
+
+/* ── Competitions, rankings, notifications, admin (RTL, black & gold) ── */
+.screen__title { font-size: 1.35rem; margin: 0 0 .4rem; color: var(--gold, #d4af37); }
+.form-notice { color: var(--gold, #d4af37); border: 1px solid rgba(212,175,55,.35); border-radius: 10px; padding: .5rem .75rem; margin: .5rem 0; }
+.rank-list, .notice-list { list-style: none; padding: 0; margin: .5rem 0; }
+.rank-row { display: grid; grid-template-columns: 2.2rem 1fr auto; gap: .5rem; align-items: center; padding: .45rem .6rem; border-bottom: 1px solid rgba(212,175,55,.12); }
+.rank-row__pos { color: var(--gold, #d4af37); font-variant-numeric: tabular-nums; }
+.rank-row__total { font-variant-numeric: tabular-nums; }
+.rank-row--you { background: rgba(212,175,55,.08); border-radius: 8px; }
+.notice { border: 1px solid rgba(212,175,55,.18); border-radius: 12px; padding: .6rem .75rem; margin-bottom: .5rem; background: #0d0d0d; }
+.notice--unread { border-color: rgba(212,175,55,.6); }
+.notice p { margin: .25rem 0; }
+.quick-links { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .5rem; margin: .75rem 0; }
+.stat { border: 1px solid rgba(212,175,55,.2); border-radius: 12px; padding: .6rem; text-align: center; background: #0d0d0d; }
+.stat__value { display: block; font-size: 1.3rem; color: var(--gold, #d4af37); font-variant-numeric: tabular-nums; }
+.stat__label { display: block; font-size: .8rem; opacity: .75; }

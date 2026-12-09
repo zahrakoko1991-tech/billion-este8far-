@@ -31,7 +31,8 @@
     "android:sync": "npx cap sync android",
     "test:accounts": "node scripts/accounts-test.mjs",
     "test:ownership": "node scripts/ownership-test.mjs",
-    "test:social": "node scripts/social-test.mjs"
+    "test:social": "node scripts/social-test.mjs",
+    "test:compete": "node scripts/compete-test.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^9.1.1",

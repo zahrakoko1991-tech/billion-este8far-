@@ -10,6 +10,9 @@ import Groups from './screens/Groups'
 import Profile from './screens/Profile'
 import BackupCenter from './screens/BackupCenter'
 import Account from './screens/Account'
+import Competitions from './screens/Competitions'
+import Notifications from './screens/Notifications'
+import Admin from './screens/Admin'
 
 const ROUTES = {
   '/': Home,
@@ -19,7 +22,10 @@ const ROUTES = {
   '/groups': Groups,
   '/profile': Profile,
   '/backup': BackupCenter,
-  '/account': Account
+  '/account': Account,
+  '/competitions': Competitions,
+  '/notifications': Notifications,
+  '/admin': Admin
 }
 
 function parseHash() {

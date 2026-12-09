@@ -1,8 +1,9 @@
 // Account screen (Arabic, RTL): sign in, create an account, and manage the
 // signed-in session. All requests go through the account API; nothing here is
 // stored except the session token (see AppContext).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from '../state/AppContext'
+import { adminApi } from '../lib/compete'
 
 const MIN_PASSWORD = 10
 
@@ -154,6 +155,10 @@ function AuthForms() {
 
 function SignedIn() {
   const { session, signOut, signOutEverywhere, changePassword } = useApp()
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => {
+    adminApi.me().then((m) => setIsAdmin(Boolean(m.isAdmin))).catch(() => setIsAdmin(false))
+  }, [])
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -203,6 +208,14 @@ function SignedIn() {
           <dt>تنتهي الجلسة في</dt>
           <dd>{new Date(session.expiresAt).toLocaleDateString('ar-EG')}</dd>
         </dl>
+
+        <nav className="quick-links" aria-label="أقسام الحساب">
+          <a className="btn btn--ghost" href="#/competitions">المسابقات</a>
+          <a className="btn btn--ghost" href="#/notifications">الإشعارات</a>
+          {isAdmin && (
+            <a className="btn btn--gold" href="#/admin">لوحة المشرف</a>
+          )}
+        </nav>
 
         {error && (
           <p className="auth-error" role="alert">

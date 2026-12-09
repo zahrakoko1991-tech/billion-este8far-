@@ -17,6 +17,7 @@ import crypto from 'node:crypto'
 import { getDb, tx } from '../db.js'
 import { groupDetail, listGroupsFor, invalidateCommunityCache } from './queries.js'
 import { areFriends, isBlockedEither, publicLabel } from './social.js'
+import { notify } from './notify.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O/1/I
 const RANK = { owner: 3, admin: 2, member: 1 }
@@ -97,6 +98,14 @@ export function registerGroupRoutes(app, ctx) {
       `INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(group_id, user_id) DO NOTHING`
     ).run(groupId, userId, role, now())
+  }
+
+  function groupName(groupId) {
+    return db.prepare('SELECT name FROM groups WHERE id = ?').get(groupId)?.name || ''
+  }
+
+  function userLabel(userId) {
+    return publicLabel(db.prepare('SELECT display_name, nickname, privacy_mode FROM users WHERE id = ?').get(userId))
   }
 
   function labelFor(userId) {
@@ -452,6 +461,12 @@ export function registerGroupRoutes(app, ctx) {
             `INSERT INTO group_requests (id, group_id, user_id, status, created_at) VALUES (?, ?, ?, 'pending', ?)`
           ).run(crypto.randomUUID(), group.id, userId, now())
           audit(d, { actor: userId, action: 'request.create', groupId: group.id, target: userId })
+          const name = groupName(group.id)
+          const label = userLabel(userId)
+          const managers = d.prepare(
+            `SELECT user_id FROM group_members WHERE group_id = ? AND role IN ('owner','admin')`
+          ).all(group.id)
+          for (const m of managers) notify(d, m.user_id, 'group.request', { groupName: name, label })
         })
       } catch (err) {
         if (err instanceof HttpError) return bad(res, err.message, err.status)
@@ -529,6 +544,7 @@ export function registerGroupRoutes(app, ctx) {
       ).run(role, groupId, target)
       if (Number(r.changes) !== 1) fail(409, 'Member changed; try again')
       audit(d, { actor, action: 'role.change', groupId, target, detail: { to: role } })
+      notify(d, target, 'group.role', { groupName: groupName(groupId), role })
     })
     res.json({ group: viewFor(groupId, actor) })
   }))
@@ -552,6 +568,7 @@ export function registerGroupRoutes(app, ctx) {
       d.prepare("UPDATE group_members SET role = 'owner' WHERE group_id = ? AND user_id = ?").run(groupId, target)
       d.prepare('UPDATE groups SET created_by = ?, updated_at = ? WHERE id = ?').run(target, now(), groupId)
       audit(d, { actor, action: 'owner.transfer', groupId, target })
+      notify(d, target, 'group.owner', { groupName: groupName(groupId) })
     })
     res.json({ group: viewFor(groupId, actor) })
   }))
@@ -571,6 +588,7 @@ export function registerGroupRoutes(app, ctx) {
       if (me.role === 'admin' && t.role !== 'member') fail(403, 'Admins can only remove members')
       d.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').run(groupId, target)
       audit(d, { actor, action: 'member.remove', groupId, target })
+      notify(d, target, 'group.removed', { groupName: groupName(groupId) })
     })
     invalidateCommunityCache()
     res.json({ ok: true })
@@ -630,6 +648,7 @@ export function registerGroupRoutes(app, ctx) {
         addMember(d, groupId, r.user_id, 'member')
       }
       audit(d, { actor, action: approve ? 'request.approve' : 'request.reject', groupId, target: r.user_id })
+      notify(d, r.user_id, 'group.request_decided', { groupName: groupName(groupId), approved: approve })
     })
     invalidateCommunityCache()
     res.json({ ok: true })
@@ -682,6 +701,7 @@ export function registerGroupRoutes(app, ctx) {
            VALUES (?, ?, ?, ?, 'pending', ?)`
         ).run(crypto.randomUUID(), groupId, target, actor, now())
         audit(d, { actor, action: 'invite.create', groupId, target })
+        notify(d, target, 'group.invite', { groupName: groupName(groupId), label: userLabel(actor) })
       })
     } catch (err) {
       if (err instanceof HttpError) return bad(res, err.message, err.status)
