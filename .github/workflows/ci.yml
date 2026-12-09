@@ -63,6 +63,9 @@ jobs:
       - name: Backup and restore test (export, verify, duplicates, interruption, sync)
         run: npm run test:backup
 
+      - name: Legacy data recovery test (legacy export file restores; add-only; interruption; tampering refused)
+        run: npm run test:legacy
+
       - name: Sync recovery test (outages, lost acks, reloads, exactly-once)
         run: npm run test:sync
 

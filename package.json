@@ -32,7 +32,9 @@
     "test:accounts": "node scripts/accounts-test.mjs",
     "test:ownership": "node scripts/ownership-test.mjs",
     "test:social": "node scripts/social-test.mjs",
-    "test:compete": "node scripts/compete-test.mjs"
+    "test:compete": "node scripts/compete-test.mjs",
+    "test:legacy": "node scripts/legacy-recovery-test.mjs",
+    "test:ui": "node scripts/ui-e2e-test.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^9.1.1",
@@ -45,6 +47,7 @@
     "@capacitor/cli": "^8.6.3",
     "@vitejs/plugin-react": "^4.3.4",
     "fake-indexeddb": "^6.2.9",
+    "puppeteer-core": "^23.11.1",
     "sharp": "^0.35.6",
     "vite": "^6.0.7"
   }
