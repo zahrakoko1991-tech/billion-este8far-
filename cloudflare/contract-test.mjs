@@ -22,6 +22,9 @@ const TS_KEYS = new Set([
   'joined_at', 'joinedAt', 'created_at', 'createdAt', 'updated_at'
 ])
 const CODE_KEYS = new Set(['inviteCode', 'invite_code'])
+// Member and request ids are viewer-scoped random tokens: they differ between the two
+// servers by design, so only their presence and shape are compared, never their value.
+const REF_KEYS = new Set(['userId'])
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Every run uses fresh user IDs and transaction IDs, so the same servers can be
@@ -60,6 +63,7 @@ function normalize(value, ctx) {
     for (const [k, v] of Object.entries(value)) {
       if (TS_KEYS.has(k)) out[k] = '<ts>'
       else if (CODE_KEYS.has(k) && typeof v === 'string') out[k] = '<code>'
+      else if (REF_KEYS.has(k) && typeof v === 'string') out[k] = '<ref>'
       else out[k] = normalize(v, ctx)
     }
     return out
@@ -190,8 +194,18 @@ async function scenario(base) {
   await step('group: detail unknown', 'GET', `/api/groups/g-does-not-exist-1?userId=${bob}`, {}, 404)
   await step('group: list for bob', 'GET', `/api/groups?userId=${bob}`, {}, 200)
   await step('group: owner cannot leave with members', 'POST', `/api/groups/${groupId}/leave`, { body: { userId: alice } }, 409)
+  // No raw account id may appear in a group view, for any viewer.
+  const detail = await call(base, 'GET', `/api/groups/${groupId}?userId=${bob}`)
+  const detailText = JSON.stringify(detail.body)
+  if (detailText.includes(alice) || detailText.includes(bob)) {
+    throw new Error('LEAK: raw account id present in group detail')
+  }
+  if (code && detailText.includes(code)) {
+    throw new Error('LEAK: owner invite code present in a member’s group detail')
+  }
+  rec.push({ name: 'group detail carries no raw account id', status: detail.status, body: null, expectStatus: detail.status, headers: null })
   await step('group: member leaves', 'POST', `/api/groups/${groupId}/leave`, { body: { userId: bob } }, 200)
-  await step('group: leave when not member', 'POST', `/api/groups/${groupId}/leave`, { body: { userId: bob } }, 403)
+  await step('group: leave when not member', 'POST', `/api/groups/${groupId}/leave`, { body: { userId: bob } }, 404)
   await step('group: bootstrap includes group for owner', 'GET', `/api/bootstrap?userId=${alice}`, {}, 200)
 
   // ── public community: must never expose invite codes ──────
@@ -216,6 +230,21 @@ function diff(a, b) {
   const sa = JSON.stringify(a)
   const sb = JSON.stringify(b)
   return sa === sb
+}
+
+/** First path at which two values differ, for failure messages. */
+function firstDiffPath(a, b, path = '') {
+  if (JSON.stringify(a) === JSON.stringify(b)) return null
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+    for (const k of keys) {
+      if (!(k in a)) return `${path}.${k} missing on A`
+      if (!(k in b)) return `${path}.${k} missing on B`
+      const d = firstDiffPath(a[k], b[k], `${path}.${k}`)
+      if (d) return d
+    }
+  }
+  return `${path}: A=${JSON.stringify(a)} B=${JSON.stringify(b)}`
 }
 
 const [ra, rb] = await Promise.all([scenario(A), scenario(B)])
@@ -244,7 +273,7 @@ for (let i = 0; i < ra.length; i++) {
   if (x.body?.leaksInviteCode === true || y.body?.leaksInviteCode === true) {
     problems.push('invite code exposed on public endpoint')
   }
-  if (!diff(x.body, y.body)) problems.push(`body differs:\n      A ${JSON.stringify(x.body).slice(0, 300)}\n      B ${JSON.stringify(y.body).slice(0, 300)}`)
+  if (!diff(x.body, y.body)) problems.push(`body differs at ${firstDiffPath(x.body, y.body)}`)
   if (problems.length) {
     failures++
     console.log(`  ✗ ${x.name}\n      ${problems.join('\n      ')}`)

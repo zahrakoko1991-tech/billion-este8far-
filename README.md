@@ -246,7 +246,7 @@ Tokens in `src/styles/tokens.css`:
 ## Android
 
 The app is packaged with **Capacitor** (`android/`, app id
-`com.zahrakoko.royalistighfar`, name **BILLION ESTE8FAR**, minSdk 24,
+`com.zahrakoko.billioneste8far`, name **BILLION ESTE8FAR**, minSdk 24,
 targetSdk 36, permissions: `INTERNET` only).
 
 ### Debug APK (personal testing)
@@ -303,7 +303,7 @@ interactively; never paste them into chat, issues, or files):
 
 ```bash
 keytool -genkey -v -keystore royal-istighfar.jks -keyalg RSA \
-  -keysize 2048 -validity 10000 -alias royalistighfar
+  -keysize 2048 -validity 10000 -alias billioneste8far
 ```
 
 Keep `royal-istighfar.jks` offline and backed up **outside** git — losing
@@ -318,7 +318,7 @@ from a file/hidden prompt, never from command history):
 base64 -w0 royal-istighfar.jks > keystore.b64        # macOS: base64 -i …
 gh secret set ANDROID_KEYSTORE_BASE64 < keystore.b64
 gh secret set ANDROID_KEYSTORE_PASSWORD              # typed at hidden prompt
-gh secret set ANDROID_KEY_ALIAS                      # royalistighfar
+gh secret set ANDROID_KEY_ALIAS                      # billioneste8far
 gh secret set ANDROID_KEY_PASSWORD                   # typed at hidden prompt
 rm -f keystore.b64                                   # remove the local copy
 ```
@@ -327,7 +327,7 @@ rm -f keystore.b64                                   # remove the local copy
 |---|---|
 | `ANDROID_KEYSTORE_BASE64` | base64 of your `.jks` (file redirect only — never on the command line) |
 | `ANDROID_KEYSTORE_PASSWORD` | keystore password (hidden prompt) |
-| `ANDROID_KEY_ALIAS` | key alias (`royalistighfar`) |
+| `ANDROID_KEY_ALIAS` | key alias (`billioneste8far`) |
 | `ANDROID_KEY_PASSWORD` | key password (hidden prompt) |
 
 **Step 3 — run the signed build** (Actions → “Release APK (signed)” →

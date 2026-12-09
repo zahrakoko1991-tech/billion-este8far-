@@ -160,7 +160,7 @@ no suite is skipped, and no failure is suppressed.
 - File: \`royal-istighfar-debug.apk\`
 - Size: ${apkStat.size} bytes
 - SHA-256: \`${apkSha}\`
-- Package: \`com.zahrakoko.royalistighfar\`
+- Package: \`com.zahrakoko.billioneste8far\`
 - API base: the published HTTPS server (see \`src/lib/config.js\` → \`PRODUCTION_API_BASE\`)
 
 ## Note on signing

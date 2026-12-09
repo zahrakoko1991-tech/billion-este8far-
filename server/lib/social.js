@@ -10,6 +10,7 @@
 import crypto from 'node:crypto'
 import { getDb } from '../db.js'
 import { notify } from './notify.js'
+import { refFor, resolveRef } from './refs.js'
 
 export const FRIEND_CODE_RE = /^[A-HJ-NP-Z2-9]{10}$/ // no 0/O/1/I
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -102,7 +103,7 @@ export function registerSocialRoutes(app, ctx) {
     for (const r of rows) {
       const other = r.user_a === me ? r.user_b : r.user_a
       const u = userRow(other)
-      const entry = { userId: other, label: publicLabel(u), since: r.created_at }
+      const entry = { userId: refFor(me, other), label: publicLabel(u), since: r.created_at }
       if (r.status === 'accepted') friends.push(entry)
       else if (r.requested_by === me) outgoing.push(entry)
       else incoming.push(entry)
@@ -111,7 +112,7 @@ export function registerSocialRoutes(app, ctx) {
     const blocked = db
       .prepare('SELECT blocked_id, created_at FROM blocks WHERE blocker_id = ? ORDER BY created_at DESC')
       .all(me)
-      .map((b) => ({ userId: b.blocked_id, label: publicLabel(userRow(b.blocked_id)), since: b.created_at }))
+      .map((b) => ({ userId: refFor(me, b.blocked_id), label: publicLabel(userRow(b.blocked_id)), since: b.created_at }))
 
     const byName = (a, b) => a.label.localeCompare(b.label)
     res.json({
@@ -166,7 +167,7 @@ export function registerSocialRoutes(app, ctx) {
         .run(now(), a, b, other)
       if (Number(r.changes) === 1) {
         notify(db, other, 'friend.accepted', { label: publicLabel(userRow(me)) })
-        return res.json({ status: 'accepted', userId: other })
+        return res.json({ status: 'accepted', userId: refFor(me, other) })
       }
       return bad(res, 'Request already sent', 409)
     }
@@ -185,14 +186,15 @@ export function registerSocialRoutes(app, ctx) {
       }
       throw err
     }
-    res.status(201).json({ status: 'pending', userId: other })
+    res.status(201).json({ status: 'pending', userId: refFor(me, other) })
   })
 
   app.post('/api/friends/requests/:userId/accept', (req, res) => {
     const sess = requireSession(req, res)
     if (!sess) return
     const me = sess.user_id
-    const other = String(req.params.userId)
+    const other = resolveRef(me, req.params.userId)
+    if (!other) return bad(res, 'No pending request from that user', 404)
     const [a, b] = pairKey(me, other)
     // Conditional update: only the person who was asked can accept, and only once.
     const r = db
@@ -210,7 +212,8 @@ export function registerSocialRoutes(app, ctx) {
   app.post('/api/friends/requests/:userId/decline', (req, res) => {
     const sess = requireSession(req, res)
     if (!sess) return
-    const other = String(req.params.userId)
+    const other = resolveRef(sess.user_id, req.params.userId)
+    if (!other) return bad(res, 'No pending request from that user', 404)
     const [a, b] = pairKey(sess.user_id, other)
     const r = db
       .prepare(
@@ -224,7 +227,8 @@ export function registerSocialRoutes(app, ctx) {
   app.delete('/api/friends/requests/:userId', (req, res) => {
     const sess = requireSession(req, res)
     if (!sess) return
-    const other = String(req.params.userId)
+    const other = resolveRef(sess.user_id, req.params.userId)
+    if (!other) return bad(res, 'No pending request from that user', 404)
     const [a, b] = pairKey(sess.user_id, other)
     const r = db
       .prepare(
@@ -238,7 +242,9 @@ export function registerSocialRoutes(app, ctx) {
   app.delete('/api/friends/:userId', (req, res) => {
     const sess = requireSession(req, res)
     if (!sess) return
-    const [a, b] = pairKey(sess.user_id, String(req.params.userId))
+    const other = resolveRef(sess.user_id, req.params.userId)
+    if (!other) return bad(res, 'Not friends with that user', 404)
+    const [a, b] = pairKey(sess.user_id, other)
     const r = db
       .prepare("DELETE FROM friendships WHERE user_a = ? AND user_b = ? AND status = 'accepted'")
       .run(a, b)
@@ -251,8 +257,9 @@ export function registerSocialRoutes(app, ctx) {
     const sess = requireSession(req, res)
     if (!sess) return
     const me = sess.user_id
-    const other = String(req.body?.userId ?? '')
-    if (!/^[A-Za-z0-9_-]{8,64}$/.test(other)) return bad(res, 'Invalid user')
+    // Accepts only a token this viewer was shown; raw account ids are never accepted.
+    const other = resolveRef(me, req.body?.userId)
+    if (!other) return bad(res, 'Invalid user')
     if (other === me) return bad(res, 'You cannot block yourself')
     if (!userRow(other)) return bad(res, 'No user found', 404)
     ensureUser(me)
@@ -277,7 +284,7 @@ export function registerSocialRoutes(app, ctx) {
     if (!sess) return
     const r = db
       .prepare('DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?')
-      .run(sess.user_id, String(req.params.userId))
+      .run(sess.user_id, resolveRef(sess.user_id, req.params.userId) ?? '')
     if (Number(r.changes) !== 1) return bad(res, 'That user is not blocked', 404)
     res.json({ ok: true })
   })

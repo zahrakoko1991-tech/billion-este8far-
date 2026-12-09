@@ -47,7 +47,7 @@ ok('background_color matches brand obsidian', cap.android?.backgroundColor === '
 ok('gradlew wrapper present', fs.existsSync(path.join(A, 'gradlew')))
 ok('gradle wrapper jar present', fs.existsSync(path.join(A, 'gradle/wrapper/gradle-wrapper.jar')))
 ok('settings.gradle present', fs.existsSync(path.join(A, 'settings.gradle')))
-ok('MainActivity present', fs.existsSync(path.join(A, 'app/src/main/java/com/zahrakoko/royalistighfar/MainActivity.java')) ||
+ok('MainActivity present', fs.existsSync(path.join(A, 'app/src/main/java/com/zahrakoko/billioneste8far/MainActivity.java')) ||
   (() => {
     // package dirs follow appId
     const dir = path.join(A, 'app/src/main/java', cap.appId.replace(/\./g, '/'))

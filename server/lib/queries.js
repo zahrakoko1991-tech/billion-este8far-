@@ -3,6 +3,7 @@
 // Days are keyed in UTC (YYYY-MM-DD) so server and client agree
 // regardless of device timezone.
 import { getDb } from '../db.js'
+import { refFor } from './refs.js'
 
 export function utcDay(ms = Date.now()) {
   return new Date(ms).toISOString().slice(0, 10)
@@ -219,7 +220,7 @@ export function groupDetail(groupId, viewerId) {
       if (mode === 2 && r.display_name) label = r.display_name
       else if (mode === 1) label = r.nickname || r.display_name || 'Anonymous'
       return {
-        userId: r.user_id,
+        userId: viewerId ? refFor(viewerId, r.user_id) : null,
         role: r.role,
         label,
         anonymous: mode === 0 || !label || label === 'Anonymous',

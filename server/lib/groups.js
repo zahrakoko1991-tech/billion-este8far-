@@ -18,6 +18,7 @@ import { getDb, tx } from '../db.js'
 import { groupDetail, listGroupsFor, invalidateCommunityCache } from './queries.js'
 import { areFriends, isBlockedEither, publicLabel } from './social.js'
 import { notify } from './notify.js'
+import { refFor, resolveRef } from './refs.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O/1/I
 const RANK = { owner: 3, admin: 2, member: 1 }
@@ -530,7 +531,8 @@ export function registerGroupRoutes(app, ctx) {
     const actor = requireUser(req, res)
     if (!actor) return
     const groupId = String(req.params.id)
-    const target = String(req.params.userId)
+    const target = resolveRef(actor, req.params.userId)
+    if (!target) return bad(res, 'Member not found', 404)
     const role = req.body?.role
     if (role !== 'admin' && role !== 'member') return bad(res, 'Role must be admin or member')
     if (target === actor) return bad(res, 'You cannot change your own role')
@@ -554,8 +556,8 @@ export function registerGroupRoutes(app, ctx) {
     const actor = requireUser(req, res)
     if (!actor) return
     const groupId = String(req.params.id)
-    const target = String(req.body?.targetUserId ?? '')
-    if (!ID_RE.test(target) || target === actor) return bad(res, 'Choose another member')
+    const target = resolveRef(actor, req.body?.targetUserId)
+    if (!target || target === actor) return bad(res, 'Choose another member')
     tx((d) => {
       requireRoleIn(d, groupId, actor, ['owner'])
       const t = d.prepare('SELECT role FROM group_members WHERE group_id = ? AND user_id = ?').get(groupId, target)
@@ -578,7 +580,8 @@ export function registerGroupRoutes(app, ctx) {
     const actor = requireUser(req, res)
     if (!actor) return
     const groupId = String(req.params.id)
-    const target = String(req.params.userId)
+    const target = resolveRef(actor, req.params.userId)
+    if (!target) return bad(res, 'Member not found', 404)
     if (target === actor) return bad(res, 'Use leave to exit the group')
     tx((d) => {
       const me = requireRoleIn(d, groupId, actor, ['owner', 'admin'])
@@ -620,7 +623,7 @@ export function registerGroupRoutes(app, ctx) {
       )
       .all(groupId)
     res.json({
-      requests: rows.map((r) => ({ id: r.id, userId: r.user_id, label: labelFor(r.user_id), createdAt: r.created_at }))
+      requests: rows.map((r) => ({ id: r.id, userId: refFor(actor, r.user_id), label: labelFor(r.user_id), createdAt: r.created_at }))
     })
   }))
 
@@ -678,8 +681,8 @@ export function registerGroupRoutes(app, ctx) {
     const sess = req.headers.authorization
     if (!sess) return bad(res, 'Sign-in required', 401)
     const groupId = String(req.params.id)
-    const target = String(req.body?.targetUserId ?? '')
-    if (!ID_RE.test(target) || target === actor) return bad(res, 'Choose a friend to invite')
+    const target = resolveRef(actor, req.body?.targetUserId)
+    if (!target || target === actor) return bad(res, 'Choose a friend to invite')
     if (!authLimit('group-invite', actor, 30)) return bad(res, 'Too many invitations. Try again later.', 429)
     requireRole(groupId, actor, ['owner', 'admin'])
     if (!areFriends(actor, target)) return bad(res, 'You can only invite friends', 403)
@@ -723,7 +726,7 @@ export function registerGroupRoutes(app, ctx) {
       )
       .all(groupId)
     res.json({
-      invitations: rows.map((r) => ({ id: r.id, userId: r.invited_user_id, label: labelFor(r.invited_user_id), createdAt: r.created_at }))
+      invitations: rows.map((r) => ({ id: r.id, userId: refFor(actor, r.invited_user_id), label: labelFor(r.invited_user_id), createdAt: r.created_at }))
     })
   }))
 

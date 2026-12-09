@@ -208,7 +208,7 @@ function ensureUser(userId) {
   const now = Date.now()
   db.prepare(
     `INSERT INTO users (id, display_name, nickname, privacy_mode, created_at, updated_at)
-     VALUES (?, '', '', 1, ?, ?)
+     VALUES (?, '', '', 0, ?, ?)
      ON CONFLICT(id) DO NOTHING`
   ).run(userId, now, now)
 }
@@ -384,7 +384,7 @@ app.put('/api/profile', (req, res) => {
   ensureUser(userId)
   const displayName = cleanStr(req.body?.displayName ?? '', 60)
   const nickname = cleanStr(req.body?.nickname ?? '', 40)
-  const privacyMode = clampInt(req.body?.privacyMode, 0, 2, 1)
+  const privacyMode = clampInt(req.body?.privacyMode, 0, 2, 0)
   db.prepare(
     `UPDATE users SET display_name = ?, nickname = ?, privacy_mode = ?, updated_at = ?
      WHERE id = ?`

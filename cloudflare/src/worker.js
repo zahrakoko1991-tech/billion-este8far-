@@ -157,7 +157,7 @@ async function ensureUser(db, userId) {
   await db
     .prepare(
       `INSERT INTO users (id, display_name, nickname, privacy_mode, created_at, updated_at)
-       VALUES (?, '', '', 1, ?, ?)
+       VALUES (?, '', '', 0, ?, ?)
        ON CONFLICT(id) DO NOTHING`
     )
     .bind(userId, now, now)
@@ -276,8 +276,9 @@ async function communityStats(db) {
 async function listGroupsFor(db, userId) {
   const { results } = await db
     .prepare(
-      `SELECT g.id, g.name, g.goal, g.invite_code, g.created_at,
-              gm.role, gm.joined_at,
+      `SELECT g.id, g.name, g.goal,
+              CASE WHEN gm.role = 'owner' THEN g.invite_code ELSE NULL END AS invite_code,
+              g.created_at, gm.role, gm.joined_at,
               COALESCE((SELECT SUM(t.amount) FROM transactions t
                         WHERE t.group_id = g.id AND t.user_id = ?), 0) AS my_total,
               COALESCE((SELECT SUM(t.amount) FROM transactions t
@@ -290,7 +291,38 @@ async function listGroupsFor(db, userId) {
     )
     .bind(userId, userId)
     .all()
-  return results.map((r) => ({ ...r, my_total: Number(r.my_total), total: Number(r.total) }))
+  // A null invite_code (not the owner) is omitted, as in server/lib/queries.js.
+  // Key order matches server/lib/queries.js so the two shapes compare identically.
+  return results.map((r) => ({
+    id: r.id,
+    name: r.name,
+    goal: r.goal,
+    ...(r.invite_code ? { invite_code: r.invite_code } : {}),
+    created_at: r.created_at,
+    role: r.role,
+    joined_at: r.joined_at,
+    my_total: Number(r.my_total),
+    total: Number(r.total),
+    members: r.members
+  }))
+}
+
+// Viewer-scoped opaque token for `targetId`, as in server/lib/refs.js.
+async function refFor(db, viewerId, targetId) {
+  const find = () =>
+    db.prepare('SELECT token FROM opaque_refs WHERE viewer_id = ? AND target_id = ?').bind(viewerId, targetId).first()
+  const hit = await find()
+  if (hit) return hit.token
+  const bytes = crypto.getRandomValues(new Uint8Array(18))
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  await db
+    .prepare(
+      `INSERT INTO opaque_refs (token, viewer_id, target_id, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(viewer_id, target_id) DO NOTHING`
+    )
+    .bind(token, viewerId, targetId, Date.now())
+    .run()
+  return (await find()).token
 }
 
 async function groupDetail(db, groupId, viewerId) {
@@ -313,25 +345,29 @@ async function groupDetail(db, groupId, viewerId) {
     )
     .bind(groupId)
     .all()
-  const members = results.map((r) => {
-    const mode = r.privacy_mode ?? 1
-    let label = 'Anonymous'
-    if (mode === 2 && r.display_name) label = r.display_name
-    else if (mode === 1) label = r.nickname || r.display_name || 'Anonymous'
-    return {
-      userId: r.user_id,
-      role: r.role,
-      label,
-      anonymous: mode === 0 || !label || label === 'Anonymous',
-      total: Number(r.total),
-      isViewer: r.user_id === viewerId
-    }
-  })
+  // Member ids are viewer-scoped opaque tokens (see refFor); raw account ids never leave the Worker.
+  const members = await Promise.all(
+    results.map(async (r) => {
+      const mode = r.privacy_mode ?? 1
+      let label = 'Anonymous'
+      if (mode === 2 && r.display_name) label = r.display_name
+      else if (mode === 1) label = r.nickname || r.display_name || 'Anonymous'
+      return {
+        userId: await refFor(db, viewerId, r.user_id),
+        role: r.role,
+        label,
+        anonymous: mode === 0 || !label || label === 'Anonymous',
+        total: Number(r.total),
+        isViewer: r.user_id === viewerId
+      }
+    })
+  )
   return {
     id: group.id,
     name: group.name,
     goal: Number(group.goal),
-    inviteCode: group.invite_code,
+    // The invite code is the owner's secret: only the owner's view carries it.
+    ...(members.some((m) => m.isViewer && m.role === 'owner') ? { inviteCode: group.invite_code } : {}),
     createdAt: group.created_at,
     total: Number(t.t),
     members
@@ -488,7 +524,7 @@ async function handleProfile(db, userId, body) {
   await ensureUser(db, userId)
   const displayName = cleanStr(body?.displayName ?? '', 60)
   const nickname = cleanStr(body?.nickname ?? '', 40)
-  const privacyMode = clampInt(body?.privacyMode, 0, 2, 1)
+  const privacyMode = clampInt(body?.privacyMode, 0, 2, 0)
   await db
     .prepare('UPDATE users SET display_name = ?, nickname = ?, privacy_mode = ?, updated_at = ? WHERE id = ?')
     .bind(displayName, nickname, privacyMode, Date.now(), userId)
@@ -551,9 +587,9 @@ async function handleLeave(db, userId, groupId) {
   const detail = await groupDetail(db, groupId, userId)
   if (!detail) return bad('Group not found', 404)
   const me = detail.members.find((m) => m.isViewer)
-  if (!me) return bad('Not a member', 403)
+  if (!me) return bad('Group not found', 404)
   if (me.role === 'owner' && detail.members.length > 1) {
-    return bad('Owners cannot leave a group they created while others remain', 409)
+    return bad('Transfer ownership before leaving, or delete the group', 409)
   }
   const stmts = []
   if (me.role === 'owner' && detail.members.length === 1) {

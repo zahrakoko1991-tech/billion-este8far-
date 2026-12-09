@@ -186,12 +186,15 @@ test('groupDetail: privacy modes enforced server-side', () => {
 
   const d = queries.groupDetail(gid, 'unit-m-full')
   assert.equal(d.total, 40, 'group total = sum of member contributions')
-  const byUser = Object.fromEntries(d.members.map((m) => [m.userId, m]))
-  assert.equal(byUser['unit-m-full'].label, 'Ibrahim', 'mode 2 → display name')
-  assert.equal(byUser['unit-m-nick'].label, 'Umm Maryam', 'mode 1 → nickname')
-  assert.equal(byUser['unit-m-anon'].label, 'Anonymous', 'mode 0 → anonymous')
-  assert.equal(byUser['unit-m-anon'].anonymous, true, 'anonymous flag set')
-  assert.equal(byUser['unit-m-nonick'].label, 'Real Name', 'mode 1 without nickname → name')
+  // Member ids are opaque per-viewer tokens: match on the label, never on a raw id.
+  const byLabel = Object.fromEntries(d.members.map((m) => [m.label, m]))
+  assert.ok(byLabel['Ibrahim'], 'mode 2 → display name')
+  assert.ok(byLabel['Umm Maryam'], 'mode 1 → nickname')
+  assert.equal(byLabel['Anonymous'].anonymous, true, 'mode 0 → anonymous, flagged anonymous')
+  assert.ok(byLabel['Real Name'], 'mode 1 without nickname → name')
+  assert.ok(!d.members.some((m) => m.label === 'Hidden Person'), 'mode 0 never shows the real name')
+  assert.ok(!JSON.stringify(d).includes('unit-m-'), 'no raw account id in the group view')
+  assert.ok(d.members.every((m) => m.userId && !m.userId.startsWith('unit-')), 'member ids are opaque tokens')
   assert.equal(queries.groupDetail('missing-group', 'x'), null, 'missing group → null')
 })
 

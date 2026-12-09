@@ -18,7 +18,7 @@ export default function Profile() {
     retryParked
   } = useApp()
 
-  const [form, setForm] = useState({ displayName: '', nickname: '', privacyMode: 1 })
+  const [form, setForm] = useState({ displayName: '', nickname: '', privacyMode: 0 })
   const [saved, setSaved] = useState('')
   const [exportMsg, setExportMsg] = useState('')
   const [goalDraft, setGoalDraft] = useState(String(prefs.dailyGoal || 1000))
@@ -28,7 +28,7 @@ export default function Profile() {
       setForm({
         displayName: profile.display_name || '',
         nickname: profile.nickname || '',
-        privacyMode: profile.privacy_mode ?? 1
+        privacyMode: profile.privacy_mode ?? 0
       })
     }
   }, [profile])

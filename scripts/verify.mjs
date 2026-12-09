@@ -244,8 +244,10 @@ async function main() {
       privacyMode: 0
     })
     const detail2 = await call('GET', `/api/groups/${g.json.group.id}?userId=${USER_A}`)
-    const bMember = detail2.json?.group?.members?.find((m) => m.userId === USER_B)
+    // Member ids are opaque tokens now, so the anonymous member is found by its label.
+    const bMember = detail2.json?.group?.members?.find((m) => m.label === 'Anonymous')
     ok('privacy_mode=0 renders label "Anonymous"', bMember?.label === 'Anonymous', JSON.stringify(bMember))
+    ok('group view exposes no raw account id', !JSON.stringify(detail2.json).includes(USER_B))
 
     // 8b. Invite codes are secrets for private groups: the PUBLIC community
     //     endpoint must never reveal them (anyone can read it).

@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { getDb } from '../server/db.js'
 import { rankToken } from '../server/lib/competitions.js'
+import { refFor } from '../server/lib/refs.js'
 
 const BASE = process.env.API_BASE || 'http://127.0.0.1:8787'
 const RUN = Date.now().toString(36)
@@ -34,19 +35,27 @@ async function call(method, path, { body, token } = {}) {
 const db = getDb()
 const users = []
 
-async function account(tag) {
+async function account(tag, optIn = true) {
   const userId = `cmp-${tag}-${RUN}-${crypto.randomBytes(3).toString('hex')}`
   const email = `compete-${tag}-${RUN}@example.com`
   const r = await call('POST', '/api/auth/register', { body: { email, password: PW, userId } })
   if (r.status !== 201) throw new Error(`register ${tag}: ${r.status} ${JSON.stringify(r.json)}`)
   users.push(userId)
+  // New accounts default to hidden (privacy_mode 0). Ranked accounts must opt in explicitly.
+  if (optIn) {
+    const p = await call('PUT', '/api/profile', {
+      token: r.json.token,
+      body: { displayName: `Person ${tag}`, nickname: `Nick ${tag}`, privacyMode: 1 }
+    })
+    if (p.status !== 200) throw new Error(`opt in ${tag}: ${p.status} ${JSON.stringify(p.json)}`)
+  }
   const social = await call('GET', '/api/social', { token: r.json.token })
   return { tag, userId, email, token: r.json.token, code: social.json.friendCode }
 }
 
 async function befriend(from, to) {
   await call('POST', '/api/friends/requests', { token: from.token, body: { code: to.code } })
-  const a = await call('POST', `/api/friends/requests/${from.userId}/accept`, { token: to.token })
+  const a = await call('POST', `/api/friends/requests/${refFor(to.userId, from.userId)}/accept`, { token: to.token })
   if (a.status !== 200) throw new Error(`befriend ${from.tag}-${to.tag}: ${a.status}`)
 }
 
@@ -65,7 +74,8 @@ const main = async () => {
   const B = await account('b') // plain member
   const C = await account('c') // admin of circle later
   const E = await account('e') // non-member, later held
-  const F = await account('f') // anonymous (privacy 0)
+  const F = await account('f', false) // never opted in: default must be hidden
+  ok('new account defaults to privacy_mode 0 (hidden)', db.prepare('SELECT privacy_mode AS m FROM users WHERE id = ?').get(F.userId).m === 0)
   const Z = await account('z') // becomes admin via the owner's script
   await befriend(A, B)
   await befriend(A, C)
@@ -91,7 +101,7 @@ const main = async () => {
   const reqN = r.json?.items?.find((n) => n.kind === 'friend.request')
   ok('recipient gets friend.request with unread count', Boolean(reqN) && r.json.unread >= 1)
   ok('friend.request payload carries no user id', reqN && !JSON.stringify(reqN.data).includes(E.userId))
-  r = await call('POST', `/api/friends/requests/${E.userId}/accept`, { token: A.token })
+  r = await call('POST', `/api/friends/requests/${refFor(A.userId, E.userId)}/accept`, { token: A.token })
   r = await call('GET', '/api/notifications', { token: E.token })
   ok('requester gets friend.accepted', r.json?.items?.some((n) => n.kind === 'friend.accepted'))
 
@@ -111,7 +121,7 @@ const main = async () => {
   const G = r.json.group
   await call('POST', '/api/groups/join', { token: B.token, body: { code: G.inviteCode } })
   await call('POST', '/api/groups/join', { token: C.token, body: { code: G.inviteCode } })
-  r = await call('PUT', `/api/groups/${G.id}/members/${C.userId}/role`, { token: A.token, body: { role: 'admin' } })
+  r = await call('PUT', `/api/groups/${G.id}/members/${refFor(A.userId, C.userId)}/role`, { token: A.token, body: { role: 'admin' } })
   ok('owner made C an admin', r.status === 200)
   r = await call('GET', '/api/notifications', { token: C.token })
   ok('role change notifies the target', r.json?.items?.some((n) => n.kind === 'group.role' && n.data.role === 'admin'))

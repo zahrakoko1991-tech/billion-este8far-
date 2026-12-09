@@ -44,7 +44,7 @@ Alternative (not chosen): any host that needs a card. Do not use one without app
 
 ## 3. Android release and install
 
-- Application ID: `com.zahrakoko.royalistighfar` (owner-approved). Set in `build-apk.yml`
+- Application ID: `com.zahrakoko.billioneste8far` (owner-approved). Set in `build-apk.yml`
   and `release.yml` through `cap init`. The Android project is generated in CI, not committed.
 - **Unresolved, must be decided by the owner before installing:** the repo cannot see the
   installed legacy app's package name or signing key. If it has the same application ID and
@@ -109,3 +109,19 @@ Findings still open (not fixed here):
 9. Decide where encrypted backup copies may be kept.
 10. Approve PR #2 closure or retention; approve merge of PR #3 (not done).
 11. Approve any staging or production deployment (none done).
+
+## 6. Turn 8 changes and status (2026-12-09)
+
+**Application ID.** The new independent app is `com.zahrakoko.billioneste8far`. It is set by `cap init` in `build-apk.yml` and `release.yml`, and checked by `npm run validate:android`, which both workflows now run right after the Android project is generated. It is a separate install: it does not replace or read `com.zahrakoko.royalistighfar`. Legacy references remain only in historical docs (`CI_RECONCILIATION.md`, `PROJECT_STATUS.md`).
+
+**Privacy default.** New accounts start hidden (`privacy_mode` 0). Nobody is shown in member lists or rankings until they opt in on the Profile screen. The SQL column default in `001_init.sql` still says 1, but every insert path sets the value explicitly, and existing rows are not changed.
+
+**Opaque member ids.** Member, request, invitation, friend, and block lists no longer return internal account ids. Each viewer receives a random token per person (`opaque_refs`, migration 005; Worker copy `0002_opaque_refs.sql`). A token resolves only for the viewer it was issued to. Raw ids are rejected as route and body input. Group views include the invite code only for the owner, in both Express and the Worker.
+- Accepted exception: admin fraud and hold lists (`/api/admin/*`) still expose raw ids. Admins need them to act, and those routes are admin-only.
+- Login and `/api/auth/me` return the caller's own id to the caller. The client needs it.
+
+**Tests.** `social-test` 193/193 (was 178; +15 opaque-reference checks). `compete-test` 83/83 (new-account default hidden is checked). `verify` 29/29, `accounts` 30/30, `ownership` 32/32, `stress` 9/9, `unit` 13/13, `ui-e2e` 21/21 on a fresh database, `test:legacy` 48/48, `queue` 11, `pwa` 43, `config` 16, `ratelimit` 21, `backup` 66, `sync` 26, `offline` 10. All run locally against fresh databases.
+
+**Cloudflare Worker PoC (not CI, not deployed).** Contract run against Express: 53/58. The 5 remaining differences are Turn 6 features the Worker schema does not have yet: group `visibility` and `joinMode` fields, and public listing of groups. The Worker is therefore NOT a complete staging target for the current app until those are ported. The Worker is not authenticated to Cloudflare (`wrangler whoami`) and no D1 or Worker has been created.
+
+**Not done in this pass.** Real-device tests. Export from the installed legacy app (requires owner approval). The signed release APK (signing secrets are unreadable from this session, HTTP 403). Cloudflare staging (needs owner login and a no-card account decision).
