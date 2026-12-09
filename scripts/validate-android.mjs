@@ -38,8 +38,8 @@ ok(
   cap.appId
 )
 ok('application ID matches gradle build.gradle', (read(path.join(A, 'app/build.gradle')) || '').includes(`applicationId "${cap.appId}"`))
-ok('application name = ROYAL ISTIGHFAR', cap.appName === 'ROYAL ISTIGHFAR', cap.appName)
-ok('webDir = dist (the built PWA)', cap.webDir === 'dist', cap.webDir)
+ok('application name = BILLION ESTE8FAR', cap.appName === 'BILLION ESTE8FAR', cap.appName)
+ok('webDir is the built PWA (dist, or web_build copied from it in CI)', ['dist', 'web_build'].includes(cap.webDir), cap.webDir)
 ok('allowMixedContent disabled (production HTTPS posture)', cap.android?.allowMixedContent === false)
 ok('background_color matches brand obsidian', cap.android?.backgroundColor === '#070709')
 
@@ -73,8 +73,8 @@ ok('launcher activity exported', /android:name="\.MainActivity"[\s\S]*?android:e
 ok('label references @string/app_name', manifest.includes('android:label="@string/app_name"'))
 
 const strings = read(path.join(A, 'app/src/main/res/values/strings.xml')) || ''
-ok('app_name string = ROYAL ISTIGHFAR', /<string name="app_name">ROYAL ISTIGHFAR<\/string>/.test(strings))
-ok('title_activity_main = ROYAL ISTIGHFAR', /<string name="title_activity_main">ROYAL ISTIGHFAR<\/string>/.test(strings))
+ok('app_name string = BILLION ESTE8FAR', /<string name="app_name">BILLION ESTE8FAR<\/string>/.test(strings))
+ok('title_activity_main = BILLION ESTE8FAR', /<string name="title_activity_main">BILLION ESTE8FAR<\/string>/.test(strings))
 ok('package_name string matches appId', strings.includes(`<string name="package_name">${cap.appId}</string>`))
 
 // ── Gradle SDK levels ──────────────────────────────────────────
