@@ -51,9 +51,6 @@ jobs:
       - name: Offline queue tests (enqueue · dedupe · sums · parked)
         run: npm run test:queue
 
-      - name: Counter integrity stress test (1 / 100 / 1000 · duplicates · concurrency)
-        run: npm run test:stress
-
       - name: Validate PWA configuration
         run: npm run validate:pwa
 
@@ -89,6 +86,9 @@ jobs:
 
       - name: API verification suite (28 checks)
         run: npm run verify
+
+      - name: Counter integrity stress test against the running server (1 / 100 / 1000 · duplicates · concurrency)
+        run: npm run test:stress
 
       - name: Offline → reconnect → sync simulation (against the running server)
         run: npm run test:offline
