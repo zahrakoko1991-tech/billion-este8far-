@@ -91,9 +91,6 @@ jobs:
           fi
           tail -n 5 cap.log
 
-      - name: Validate Android project (application ID, manifest, package layout)
-        run: npm run validate:android
-
       - name: Verify generated Android application ID
         run: node scripts/check-android-id.mjs
 

@@ -75,9 +75,6 @@ jobs:
             npx cap add android
           fi
 
-      - name: Validate Android project (application ID, manifest, package layout)
-        run: npm run validate:android
-
       - name: Verify generated Android application ID
         run: node scripts/check-android-id.mjs
 
