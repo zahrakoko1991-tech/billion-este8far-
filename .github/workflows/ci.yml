@@ -1,0 +1,72 @@
+name: CI
+
+# Runs on every pull request and on pushes to main.
+# Gates: schema migrations → API verification → sync recovery → production build.
+# Nothing here deploys; deployment is a separate, manual step (see README).
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: API verification · sync recovery · production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22 (node:sqlite requires 22.5+)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (clean)
+        run: npm ci
+
+      - name: Apply migrations to a fresh database (idempotent)
+        run: npm run migrate
+
+      - name: Production build
+        run: npm run build
+
+      - name: Start API server in background
+        run: |
+          node server/index.js > server.log 2>&1 &
+          echo "SERVER_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Wait for server health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8787/api/health > /dev/null; then
+              echo "server healthy after ${i}s"; exit 0
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "server exited early:"; cat server.log; exit 1
+            fi
+            sleep 1
+          done
+          echo "server never became healthy:"; cat server.log; exit 1
+
+      - name: API verification suite (22 checks)
+        run: npm run verify
+
+      - name: Sync recovery test (outages, lost acks, reloads, exactly-once)
+        run: npm run test:sync
+
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+            kill -TERM "$SERVER_PID"
+          fi
+          echo "--- server log tail ---"
+          tail -n 50 server.log 2>/dev/null || echo "(no server.log)"

@@ -138,6 +138,29 @@ Nothing is lost during an outage: contributions stay in each device's queue
 and are retried with backoff until the server confirms them. Server writes are
 idempotent, so retries never double-count.
 
+## Deploying to production
+
+> **Platform status:** this repository does not define a production hosting
+> platform. There is no Dockerfile, `fly.toml`, `render.yaml`, or similar, and
+> no deploy workflow. Until one is chosen, production = whichever host runs
+> `npm start` against the live `data/` directory. Record that host here.
+
+Procedure (applies to any host):
+
+1. **Back up first.** `npm run backup` → confirm `backups/*.db` passed
+   `integrity_check`. Copy it off the host.
+2. **Deploy the code** (both halves together): `npm ci && npm run build`.
+3. **Migrate** (idempotent; no pending migrations in this release):
+   `npm run migrate`.
+4. **Restart gracefully**: send `SIGTERM` to the old process, then start with
+   `npm start`. The server closes the DB cleanly; devices keep their queues.
+5. **Verify**: `curl -i https://<host>/api/health` → `200 {"ok":true,"db":"ok"}`.
+   Then open the app and confirm the header shows *synced* or *pending*, not
+   *failed*. Queued contributions on devices are unaffected by the deploy.
+
+Rollback: stop the new process, restore the previous build, start. The schema
+is unchanged, so no database rollback is needed.
+
 ## Design system
 
 Tokens live in `src/styles/tokens.css`:
