@@ -134,6 +134,7 @@ head `67f7e8e`) stays open for the owner's approval. Nothing was merged to `main
 | `scripts/unit-tests.mjs` | The test helper `insertTx` invalidates the 5 s community cache. | Direct SQL inserts bypass the API write path that invalidates the cache. Production code is unchanged. |
 | `scripts/stress-test.mjs` | Each integrity scenario uses its own user. Expectations re-derived. | The scenarios added up to 4,500 items for one user in one minute, above the 3000/min limit. That is a test design issue; the limit itself is unchanged. |
 | `npm test` | `test:unit && test:queue && validate:pwa`. `validate:android` is excluded until `android/` is decided. | It cannot pass without `android/`. |
+| Worker CORS (`cloudflare/src/worker.js`) | Same rule as Express: native shell origins always allowed, `ALLOWED_ORIGINS` adds more. Checked with preflight requests: `capacitor://localhost` and `https://localhost` 204 with matching ACAO; `https://evil.example` 403, no ACAO. | Parity. Without it, the Cloudflare route would break the native app. |
 
 ### Measured on the merged tree (scratch clone, Node 22, fresh DB, server on 8787)
 

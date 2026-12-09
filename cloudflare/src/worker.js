@@ -107,13 +107,18 @@ function bad(msg, status = 400) {
   return json({ error: msg }, status)
 }
 
+// Same rule as server/index.js: the two native WebView shell origins are
+// always allowed (exact origins, no wildcards); ALLOWED_ORIGINS adds more.
+const NATIVE_SHELL_ORIGINS = ['capacitor://localhost', 'https://localhost']
+
 function corsHeaders(origin, env) {
-  const allowed = new Set(
-    String(env.ALLOWED_ORIGINS || '')
+  const allowed = new Set([
+    ...NATIVE_SHELL_ORIGINS,
+    ...String(env.ALLOWED_ORIGINS || '')
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean)
-  )
+  ])
   if (!origin || !allowed.has(origin)) return null
   return {
     'Access-Control-Allow-Origin': origin,

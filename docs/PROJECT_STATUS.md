@@ -12,9 +12,9 @@ PRODUCTION VERIFIED → REAL DEVICE VERIFIED. A row shows the highest status act
 
 | Phase | Scope | Status | Production verified |
 |---|---|---|---|
-| A | Data safety, backup/restore, sync, test stability | LOCALLY TESTED (backup 66/66, sync 26/26, rate limit 21/21). CI VERIFIED on the previous head `6caf488`; re-run needed for the newest commit. Restore→sync tested with the real queue. | No |
-| B | Cloudflare Workers + D1 proof of concept | IMPLEMENTED and LOCALLY TESTED. Contract test 57/57 against Express (repeatable). D1 export and restore round trip verified locally (9,042 rows, same total). **Not deployed. Signup and card status not confirmed. CPU limit (10 ms) not measured on Cloudflare.** Hosting decision pending. | No |
-| C | Backend completion, API compatibility, CI reconciliation | Partly done: invite-code leak fixed (public `/api/community` no longer returns invite codes; regression check in `verify`, 23/23, mutation-checked); request IDs added (`x-request-id`). Not done: structured logs, monitoring, admin tools, readiness details. | No |
+| A | Data safety, backup/restore, sync, test stability | LOCALLY TESTED on the merged tree `944db50` (backup 66/66, sync pass, rate limit 21/21, unit 12/12). One real bug found and fixed during the merge: restore crashed after auto-merge (`lsTx` signature). CI not yet re-run on `944db50`. | No |
+| B | Cloudflare Workers + D1 proof of concept | IMPLEMENTED and LOCALLY TESTED. Contract test 57/57 on empty state for both Express and the Worker, and again on reused state. Worker CORS now matches Express (native shell origins always allowed). D1 export and restore round trip verified locally (9,042 rows, same total). **Not deployed. Signup and card status not confirmed. CPU limit (10 ms) not measured on Cloudflare: local `wrangler dev` cannot measure it.** Hosting decision pending. | No |
+| C | Backend completion, API compatibility, CI reconciliation | Partly done: invite-code leak fixed (regression check in `verify`, mutation-checked); request IDs (`x-request-id`); PR #2 folded into this branch with one CI workflow (`docs/CI_RECONCILIATION.md` §6). PR #2 itself is **not merged** and awaits approval. Not done: structured logs, monitoring, admin tools, readiness details. | No |
 | D | Android configuration, release signing, design system | Not started in this round. Release keystore is owner-held (decision 2). | No |
 | E | Core counting experience, accounts, account recovery | Counting exists and is tested (queue, dedupe, retry). Accounts and account recovery: DESIGNED only. | No |
 | F | Public community, private groups, privacy | Groups exist (create, join by code, leave, totals, privacy labels). Invite codes are now private. Challenges, announcements, and group admin roles: not started. | No |
@@ -31,10 +31,12 @@ PRODUCTION VERIFIED → REAL DEVICE VERIFIED. A row shows the highest status act
 |---|---|---|
 | Backup and restore (incl. restore→sync) | `npm run test:backup` | 66 passed, 0 failed |
 | Rate limiter (expiry, sweep, 50,000 cap) | `npm run test:ratelimit` | 21 passed, 0 failed |
-| API verification (incl. invite-code privacy) | `npm run verify` | 23 passed, 0 failed (fresh database) |
+| API verification (incl. invite-code privacy, native CORS) | `npm run verify` | 28 passed, 0 failed (fresh database, merged tree) |
+| Unit (migrations, stats, streaks, privacy, community) | `npm run test:unit` | 12 passed, 0 failed |
+| Offline queue, stress, offline sync simulation | `test:queue`, `test:stress`, `test:offline` | pass; stress 9/9; offline 10/10 |
 | Sync recovery | `npm run test:sync` | 26 passed, 0 failed |
 | Config and CORS | `npm run test:config` | 16 passed, 0 failed |
-| Worker vs Express contract | `cd cloudflare && npm run test:contract -- --a … --b …` | 57 passed, 0 failed (two clean runs; servers must start empty) |
+| Worker vs Express contract | `cd cloudflare && node contract-test.mjs` | 57 passed, 0 failed (fresh state, then reused state) |
 | D1 export → restore round trip | `wrangler d1 export` / `d1 execute --file` | 9,042 transactions, total 9,159, unique IDs 9,042, 15 users: identical |
 | Production build | `npm run build` | passes |
 
@@ -42,7 +44,7 @@ Every suite above was rerun after the rate-limiter refactor (`server/lib/rateLim
 rate-limit suite was checked with a mutant (eviction disabled): it fails 4 checks, so it catches
 regressions. The backup suite was checked with an overwrite-on-restore mutant earlier.
 
-CI (`.github/workflows/ci.yml`) now runs `test:ratelimit` and `test:backup` as well.
+CI (`.github/workflows/ci.yml`) is a single workflow (PR #2 and PR #3 consolidated) and runs every suite above, plus the manual production HTTPS check, which reads `vars.PRODUCTION_API_URL` and fails when it is unset.
 
 ## Phase 1 findings, prioritized
 
@@ -69,7 +71,7 @@ CI (`.github/workflows/ci.yml`) now runs `test:ratelimit` and `test:backup` as w
 9. **Per-item group lookups** in `POST /api/increments` (efficiency, not correctness).
 10. **Sticky memory fallback** in `src/lib/syncQueue.js`: once IndexedDB fails in a session,
     the app stays on localStorage until reload.
-11. **Stale README** ("22 end-to-end checks"; sync guarantees).
+11. ~~**Stale README**~~ Fixed: README now states the 28-check verification.
 
 ### P2 — missing product features (phases 7–12)
 12. Accounts, login, recovery, profiles, privacy settings, device management.
