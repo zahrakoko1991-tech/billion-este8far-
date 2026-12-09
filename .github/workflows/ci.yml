@@ -1,8 +1,11 @@
 name: CI
 
-# Runs on every pull request and on pushes to main.
-# Gates: schema migrations → API verification → sync recovery → production build.
-# Nothing here deploys; deployment is a separate, manual step (see README).
+# The single authoritative CI workflow. Replaces the two earlier PR workflows
+# (PR #2 and PR #3 each had a different subset of gates). Every gate from both
+# branches is kept; none is skipped with `|| true`.
+#
+# Runs on pull requests and on pushes to main (not every branch: that doubled
+# every pull request run). Nothing here deploys.
 
 on:
   pull_request:
@@ -14,11 +17,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
-    name: API verification · sync recovery · production build
+  test:
+    name: Build · unit · queue · stress · offline · API · sync · backup · PWA
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,6 +45,30 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Unit tests (migrations · stats · streaks · privacy · achievements)
+        run: npm run test:unit
+
+      - name: Offline queue tests (enqueue · dedupe · sums · parked)
+        run: npm run test:queue
+
+      - name: Counter integrity stress test (1 / 100 / 1000 · duplicates · concurrency)
+        run: npm run test:stress
+
+      - name: Validate PWA configuration
+        run: npm run validate:pwa
+
+      - name: Configuration test (API base rules, CORS allowlist)
+        run: npm run test:config
+
+      - name: Rate limiter test (expiry, sweeping, 50,000-entry cap)
+        run: npm run test:ratelimit
+
+      - name: Backup and restore test (export, verify, duplicates, interruption, sync)
+        run: npm run test:backup
+
+      - name: Sync recovery test (outages, lost acks, reloads, exactly-once)
+        run: npm run test:sync
+
       - name: Start API server in background
         run: |
           node server/index.js > server.log 2>&1 &
@@ -56,20 +87,11 @@ jobs:
           done
           echo "server never became healthy:"; cat server.log; exit 1
 
-      - name: API verification suite (23 checks)
+      - name: API verification suite (28 checks)
         run: npm run verify
 
-      - name: Sync recovery test (outages, lost acks, reloads, exactly-once)
-        run: npm run test:sync
-
-      - name: Configuration test (API base rules, CORS allowlist)
-        run: npm run test:config
-
-      - name: Rate limiter test (expiry, sweeping, 50,000-entry cap)
-        run: npm run test:ratelimit
-
-      - name: Backup and restore test (export, verify, duplicates, interruption, sync)
-        run: npm run test:backup
+      - name: Offline → reconnect → sync simulation (against the running server)
+        run: npm run test:offline
 
       - name: Stop server
         if: always()
@@ -79,3 +101,41 @@ jobs:
           fi
           echo "--- server log tail ---"
           tail -n 50 server.log 2>/dev/null || echo "(no server.log)"
+
+  # Manual only. Checks the PUBLISHED production URL, read from a repository
+  # variable. No default: if the variable is unset, this job fails loudly.
+  production-health:
+    name: Production HTTPS health (manual dispatch only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify production API URL over HTTPS
+        env:
+          URL: ${{ vars.PRODUCTION_API_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$URL" ]; then
+            echo "::error::Repository variable PRODUCTION_API_URL is not set. Nothing was checked."
+            exit 1
+          fi
+          case "$URL" in
+            https://*) ;;
+            *) echo "::error::URL must be https://"; exit 1 ;;
+          esac
+          case "$URL" in
+            *.e2b.app*) echo "::error::Sandbox hosts are not production."; exit 1 ;;
+          esac
+          # curl WITHOUT -k: a certificate failure aborts here.
+          SHELL_LINE=$(curl -sS -o /dev/null --max-time 30 --retry 3 \
+            -w 'app-shell http=%{http_code} tls_verify=%{ssl_verify_result}' "$URL/")
+          echo "::notice::$SHELL_LINE"
+          curl -sS -o /tmp/health.json --max-time 30 --retry 3 \
+            -w 'api-health http=%{http_code} tls_verify=%{ssl_verify_result}\n' \
+            "$URL/api/health" > /tmp/curl-w.txt
+          echo "::notice::$(cat /tmp/curl-w.txt)"
+          grep -q '"ok":true' /tmp/health.json || { echo "::error::health body: $(cat /tmp/health.json)"; exit 1; }
+          curl -sS -D - -o /dev/null --max-time 30 "$URL/api/health" > /tmp/hdrs
+          grep -qi '^x-frame-options: DENY' /tmp/hdrs || { echo "::error::missing XFO"; exit 1; }
+          grep -qi '^x-content-type-options: nosniff' /tmp/hdrs || { echo "::error::missing nosniff"; exit 1; }
+          grep -qi '^content-security-policy:' /tmp/hdrs || { echo "::error::missing CSP"; exit 1; }
+          echo "PASS: HTTPS reachable, certificate valid, health ok, security headers present."

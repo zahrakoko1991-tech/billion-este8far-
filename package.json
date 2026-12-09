@@ -18,16 +18,30 @@
     "test:config": "node scripts/config-test.mjs",
     "test:backup": "node scripts/backup-test.mjs",
     "test:ratelimit": "node scripts/ratelimit-test.mjs",
-    "prod:check": "node scripts/prod-check.mjs"
+    "prod:check": "node scripts/prod-check.mjs",
+    "icons": "node scripts/icons.mjs",
+    "test:unit": "node scripts/unit-tests.mjs",
+    "test:queue": "node scripts/queue-test.mjs",
+    "test:stress": "node scripts/stress-test.mjs",
+    "test:offline": "node scripts/offline-sim-test.mjs",
+    "validate:pwa": "node scripts/validate-pwa.mjs",
+    "validate:android": "node scripts/validate-android.mjs",
+    "backup:schedule": "node scripts/backup-scheduler.mjs",
+    "test": "npm run test:unit && npm run test:queue && npm run validate:pwa",
+    "android:sync": "npx cap sync android"
   },
   "dependencies": {
+    "@capacitor/core": "^9.1.1",
     "express": "^4.21.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^8.6.3",
     "@vitejs/plugin-react": "^4.3.4",
     "fake-indexeddb": "^6.2.9",
+    "sharp": "^0.35.6",
     "vite": "^6.0.7"
   }
 }

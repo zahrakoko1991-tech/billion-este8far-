@@ -111,3 +111,50 @@ Overlaps and conflicts to resolve when PR #2 is rebased (not done here, by desig
 
 Not done: no workflow was merged, and PR #2 was not changed. The union needs the owner to
 approve the PR #2 rebase.
+
+## 6. Merge record: PR #2 folded into this branch (turn 4)
+
+Scope: this branch (`arena/253479e5-billion-este8far`) now contains PR #2's
+work **without merging PR #2 itself**. PR #2 (`arena/78eb25f7-billion-este8far`,
+head `67f7e8e`) stays open for the owner's approval. Nothing was merged to `main`.
+
+### Decisions taken in the merge
+
+| Item | Decision | Why |
+|---|---|---|
+| `.github/workflows/ci.yml` | One workflow. Both sides' gates kept: `test:unit`, `test:queue`, `test:stress`, `test:offline`, `validate:pwa`, `test:config`, `test:ratelimit`, `test:backup`, `test:sync`, `verify` (28 checks). Runs on `pull_request` and `push: main` (not every branch). `concurrency` cancels superseded runs. | Removes duplicate runs and keeps every gate. |
+| Production health (manual) | Reads `vars.PRODUCTION_API_URL`. Fails if unset. Rejects non-HTTPS and `*.e2b.app`. Checks TLS without `-k`, health body, and security headers. | No sandbox host may act as production. |
+| `health-check.yml` | Sandbox default URL removed; the input is required. | Same reason. |
+| `src/lib/config.js` (PR #2) | Removed. This branch's `src/lib/api.js` and `src/lib/apiBase.js` (validated at build) are used. | Hardcoded sandbox URL. |
+| `android/` (PR #2 committed project) | **Excluded.** `release.yml` generates the Android project in CI, as `build-apk.yml` does. | Application ID is unresolved (see below). |
+| `release.yml` | Adds a guard that refuses an APK signed with the Android **debug** certificate. | A "release" build must never carry the debug key. |
+| Rate limit `inc` | **3000 items/min per user** (this branch's tested value). PR #2 had 12,000. `inc-req` 300/min and `exp` 12/min kept from PR #2. | 3000 is an abuse guard that a real user never reaches (the APK's 1,488-item backlog flushes in 2 batches). Raise it only with evidence. |
+| CORS | Native shell origins `capacitor://localhost` and `https://localhost` are always allowed (exact origins). `ALLOWED_ORIGINS` adds more. One implementation only. | PR #2's verification expects these. The app cannot call the API without them. |
+| `lsTx` (`src/lib/syncQueue.js`) | Uses PR #2's `lsTx(fn)` signature, which persists array results from `filter`. All callers updated. | Auto-merge left one caller on the old signature, so backup restore crashed with `fn is not a function`. Caught by `test:backup`. |
+| `scripts/unit-tests.mjs` | The test helper `insertTx` invalidates the 5 s community cache. | Direct SQL inserts bypass the API write path that invalidates the cache. Production code is unchanged. |
+| `scripts/stress-test.mjs` | Each integrity scenario uses its own user. Expectations re-derived. | The scenarios added up to 4,500 items for one user in one minute, above the 3000/min limit. That is a test design issue; the limit itself is unchanged. |
+| `npm test` | `test:unit && test:queue && validate:pwa`. `validate:android` is excluded until `android/` is decided. | It cannot pass without `android/`. |
+
+### Measured on the merged tree (scratch clone, Node 22, fresh DB, server on 8787)
+
+| Gate | Result |
+|---|---|
+| `npm run build` | pass |
+| `npm run test:unit` | 12/12 |
+| `npm run test:queue` | pass |
+| `npm run validate:pwa` | pass |
+| `npm run test:config` | pass |
+| `npm run test:ratelimit` | pass |
+| `npm run test:backup` | 66/66 |
+| `npm run test:sync` | pass |
+| `npm run verify` | 28/28 |
+| `npm run test:stress` | 9/9 |
+| `npm run test:offline` | 10/10 |
+
+Not run: `validate:android` (needs `android/`); the release workflow (needs signing secrets and a Gradle toolchain).
+
+### Still open (owner decisions)
+
+1. **Android application ID.** `build-apk.yml` generates `com.billion.este8far`. PR #2 uses `com.zahrakoko.royalistighfar`. The owner must confirm which ID the installed APK uses. A different ID installs as a separate app and orphans local data. Do not change it until confirmed.
+2. **PR #2 approval.** PR #2 remains open and unmerged.
+3. **`PRODUCTION_API_URL`** must be set by the owner once a real HTTPS host exists.

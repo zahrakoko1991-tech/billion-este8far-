@@ -54,10 +54,14 @@ function lsWrite(items) {
   localStorage.setItem(LS_KEY, JSON.stringify(items))
 }
 
-function lsTx(mode, fn) {
+// Runs fn over the stored array. If fn RETURNS an array (e.g. filter),
+// that result is persisted; otherwise fn is expected to mutate in place.
+// (Bug fixed by tests: previously the filtered result was discarded and
+// removals silently no-opped, leaving pending counts stuck forever.)
+function lsTx(fn) {
   const items = lsRead()
   const out = fn(items)
-  lsWrite(items)
+  lsWrite(Array.isArray(out) ? out : items)
   return out
 }
 
@@ -65,7 +69,7 @@ function lsTx(mode, fn) {
 
 export async function qEnqueue(item) {
   if (!hasIDB() || memoryFallback.active) {
-    return lsTx('rw', (items) => {
+    return lsTx((items) => {
       if (!items.some((i) => i.id === item.id)) items.push(item)
     })
   }
@@ -102,7 +106,7 @@ export async function qAll() {
 export async function qRemove(ids) {
   const idSet = new Set(ids)
   if (!hasIDB() || memoryFallback.active) {
-    return lsTx('rw', (items) => items.filter((i) => !idSet.has(i.id)))
+    return lsTx((items) => items.filter((i) => !idSet.has(i.id)))
   }
   try {
     const db = await openDB()
@@ -122,7 +126,7 @@ export async function qRemove(ids) {
 /** Update one item in place (attempts counter, parked flag). */
 export async function qUpdate(id, patch) {
   if (!hasIDB() || memoryFallback.active) {
-    return lsTx('rw', (items) => {
+    return lsTx((items) => {
       const it = items.find((i) => i.id === id)
       if (it) Object.assign(it, patch)
     })
@@ -241,7 +245,7 @@ export async function qPutIfAbsent(items) {
 }
 
 function lsPutIfAbsent(list) {
-  return lsTx('rw', (items) => {
+  return lsTx((items) => {
     const ids = new Set(items.map((i) => i.id))
     let added = 0
     let existing = 0

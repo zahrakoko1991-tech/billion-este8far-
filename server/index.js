@@ -32,18 +32,63 @@ app.use((req, res, next) => {
   req.requestId = id
   next()
 })
+
+// ── Security headers ──────────────────────────────────────────
+// Same-origin app: no framing, no sniffing, strict CSP for the shell,
+// and a maximally restrictive CSP on API responses (JSON only).
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader(
+    'Permissions-Policy',
+    'geolocation=(), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()'
+  )
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    )
+  } else {
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob:",
+        "connect-src 'self'",
+        "manifest-src 'self'",
+        "worker-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'"
+      ].join('; ')
+    )
+  }
+  next()
+})
+
 app.use(express.json({ limit: '256kb' }))
 
 // ── CORS allowlist (native app / separate API origin) ────────
-// Empty by default: same-origin only. Set ALLOWED_ORIGINS to exact origins,
-// comma-separated, e.g. "https://localhost" for the Android WebView.
-// No wildcards. Unlisted origins receive no CORS headers.
-const ALLOWED_ORIGINS = new Set(
-  String(process.env.ALLOWED_ORIGINS || '')
+// The two native WebView shells are always allowed (exact origins, no
+// wildcards): Capacitor's androidScheme (https://localhost) and iosScheme
+// (capacitor://localhost). ALLOWED_ORIGINS may ADD exact origins, comma-
+// separated. Unlisted origins receive no CORS headers.
+const NATIVE_SHELL_ORIGINS = ['capacitor://localhost', 'https://localhost']
+const ALLOWED_ORIGINS = new Set([
+  ...NATIVE_SHELL_ORIGINS,
+  ...String(process.env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean)
-)
+])
 app.use('/api', (req, res, next) => {
   const origin = req.headers.origin
   const allowed = Boolean(origin && ALLOWED_ORIGINS.has(origin))
@@ -89,11 +134,21 @@ function clampInt(v, min, max, fallback) {
   return Math.min(max, Math.max(min, n))
 }
 
-// ── per-user rate limit (items / minute), memory-bounded ─────
-const limiter = createRateLimiter({ windowMs: 60_000, max: 3000, maxBuckets: 50_000 })
-setInterval(() => limiter.sweep(), 60_000).unref()
-function rateLimit(userId, n) {
-  return limiter.hit(userId, n)
+// ── per-user rate limits (memory-bounded, one limiter per bucket) ──
+// Each bucket keeps at most 50,000 users (see server/lib/rateLimit.js).
+const rateLimiters = new Map()
+function limiterFor(bucket, max) {
+  const key = `${bucket}:${max}`
+  let l = rateLimiters.get(key)
+  if (!l) {
+    l = createRateLimiter({ windowMs: 60_000, max, maxBuckets: 50_000 })
+    setInterval(() => l.sweep(), 60_000).unref()
+    rateLimiters.set(key, l)
+  }
+  return l
+}
+function rateLimit(userId, n, bucket = 'inc', max = 3000) {
+  return limiterFor(bucket, max).hit(userId, n)
 }
 
 // ── helpers ───────────────────────────────────────────────────
@@ -191,7 +246,12 @@ app.post('/api/increments', (req, res) => {
   const items = req.body?.items
   if (!Array.isArray(items) || items.length === 0) return bad(res, 'items must be a non-empty array')
   if (items.length > 1000) return bad(res, 'Batch too large (max 1000)', 413)
-  if (!rateLimit(userId, items.length)) return bad(res, 'Rate limit exceeded', 429)
+  // Two ceilings: total items/min (a week-long offline queue must be able
+  // to drain: 12k items ≈ 12 full batches/min) and request/min (anti-flood).
+  // These guard the server against overload; Sybil fraud is bounded by
+  // authentication, which is a documented roadmap item — not by rate limits.
+  if (!rateLimit(userId, items.length, 'inc', 3000)) return bad(res, 'Rate limit exceeded', 429)
+  if (!rateLimit(userId, 1, 'inc-req', 300)) return bad(res, 'Rate limit exceeded', 429)
 
   ensureUser(userId)
 
@@ -430,6 +490,7 @@ app.post('/api/groups/:id/leave', (req, res) => {
 app.get('/api/export', (req, res) => {
   const userId = requireUser(req, res)
   if (!userId) return
+  if (!rateLimit(userId, 6, 'exp', 12)) return bad(res, 'Rate limit exceeded', 429)
   const profile = db
     .prepare('SELECT id, display_name, nickname, privacy_mode, created_at FROM users WHERE id = ?')
     .get(userId)
@@ -449,7 +510,32 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }))
 // ── Static PWA (production) ───────────────────────────────────
 const distDir = path.join(ROOT, 'dist')
 if (fs.existsSync(path.join(distDir, 'index.html'))) {
-  app.use(express.static(distDir, { maxAge: '1h', index: 'index.html' }))
+  // The service worker and manifest must always revalidate, otherwise
+  // browsers keep a stale SW for up to the static max-age (updates break).
+  const revalidate = (file, type) => (req, res, next) => {
+    if (req.method !== 'GET') return next()
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate')
+    res.setHeader('Content-Type', type)
+    return res.sendFile(path.join(distDir, file))
+  }
+  app.get('/sw.js', revalidate('sw.js', 'application/javascript; charset=utf-8'))
+  app.get(
+    '/manifest.webmanifest',
+    revalidate('manifest.webmanifest', 'application/manifest+json; charset=utf-8')
+  )
+
+  app.use(
+    express.static(distDir, {
+      maxAge: '1h',
+      index: 'index.html',
+      setHeaders(res, filePath) {
+        // The HTML shell must always revalidate — hashed assets can be
+        // cached, but a stale index.html pointing at removed hashes
+        // breaks the app for up to max-age.
+        if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache')
+      }
+    })
+  )
   app.use((req, res, next) => {
     if (req.path.startsWith('/api/')) return next()
     res.setHeader('Cache-Control', 'no-cache')
