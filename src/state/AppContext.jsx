@@ -193,6 +193,8 @@ export function AppProvider({ children }) {
   }, [engine])
 
   const retryParked = useCallback(() => engine.retryParked(), [engine])
+  // Re-read the queue after a restore or other out-of-band change.
+  const refreshQueue = useCallback(() => engine.refresh(), [engine])
 
   // ── profile / settings writers (optimistic + server confirm) ─
   const saveProfile = useCallback(
@@ -314,6 +316,7 @@ export function AppProvider({ children }) {
       tap,
       flush,
       retryParked,
+      refreshQueue,
       bootstrap,
       saveProfile,
       savePrefs,
@@ -327,7 +330,7 @@ export function AppProvider({ children }) {
     [
       userId, ready, loadError, profile, prefs, stats, community, groups,
       online, pending, syncState, lastSync, syncing, syncError, tap, flush,
-      retryParked, bootstrap, saveProfile, savePrefs, createGroup, joinGroup,
+      retryParked, refreshQueue, bootstrap, saveProfile, savePrefs, createGroup, joinGroup,
       leaveGroup, loadGroup, refreshCommunity, refreshGroups
     ]
   )

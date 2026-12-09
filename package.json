@@ -16,6 +16,7 @@
     "start": "node server/index.js",
     "test:sync": "node scripts/sync-recovery-test.mjs",
     "test:config": "node scripts/config-test.mjs",
+    "test:backup": "node scripts/backup-test.mjs",
     "prod:check": "node scripts/prod-check.mjs"
   },
   "dependencies": {
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "fake-indexeddb": "^6.2.9",
     "vite": "^6.0.7"
   }
 }

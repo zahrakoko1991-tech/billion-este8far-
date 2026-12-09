@@ -8,6 +8,7 @@ import Community from './screens/Community'
 import Achievements from './screens/Achievements'
 import Groups from './screens/Groups'
 import Profile from './screens/Profile'
+import BackupCenter from './screens/BackupCenter'
 
 const ROUTES = {
   '/': Home,
@@ -15,7 +16,8 @@ const ROUTES = {
   '/community': Community,
   '/achievements': Achievements,
   '/groups': Groups,
-  '/profile': Profile
+  '/profile': Profile,
+  '/backup': BackupCenter
 }
 
 function parseHash() {

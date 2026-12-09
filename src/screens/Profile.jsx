@@ -257,6 +257,20 @@ export default function Profile() {
         {exportMsg && <p className="fine-print">{exportMsg}</p>}
       </div>
 
+      {/* Local backup & restore (device queue) */}
+      <div className="card note-card">
+        <div className="card__head">
+          <span className="card__title">Backup & restore</span>
+        </div>
+        <p>
+          Save this device’s unsent contributions to a verified file, or restore one. Restore only adds
+          missing records; it never deletes anything.
+        </p>
+        <a className="btn btn--ghost" href="#/backup">
+          Open backup & restore
+        </a>
+      </div>
+
       <div className="card note-card">
         <div className="card__head">
           <span className="card__title">About</span>

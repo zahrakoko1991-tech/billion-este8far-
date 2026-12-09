@@ -171,3 +171,89 @@ export async function qSums() {
   }
   return { daily, lifetime, count: all.length, parked }
 }
+
+// ── backup/restore support ────────────────────────────────────
+
+/**
+ * Consistent snapshot of every queued record, from BOTH durable sources:
+ * the IndexedDB store and the localStorage fallback (which may hold records
+ * written while IndexedDB was unavailable). Duplicate ids keep the IndexedDB
+ * copy. Read-only: never modifies either store.
+ */
+export async function qSnapshotAll() {
+  const byId = new Map()
+  for (const it of lsRead()) if (it && it.id) byId.set(it.id, it)
+  if (hasIDB()) {
+    try {
+      const db = await openDB()
+      const idbItems = await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readonly')
+        const req = tx.objectStore(STORE).getAll()
+        req.onsuccess = () => resolve(req.result || [])
+        req.onerror = () => reject(req.error)
+      })
+      for (const it of idbItems) if (it && it.id) byId.set(it.id, it)
+    } catch {
+      // IndexedDB unreadable: the localStorage copy is all we can see.
+    }
+  }
+  return [...byId.values()]
+}
+
+/**
+ * Insert records whose id is NOT already present. Existing records are never
+ * overwritten or removed. Each call is one transaction, so a batch either
+ * fully applies or not at all. Returns how many were added vs. already there.
+ *
+ * Records already present are left untouched, even if their content differs;
+ * the caller is responsible for reporting such conflicts beforehand.
+ */
+export async function qPutIfAbsent(items) {
+  const list = items.filter((i) => i && i.id)
+  if (!hasIDB() || memoryFallback.active) return lsPutIfAbsent(list)
+  try {
+    const db = await openDB()
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite')
+      const store = tx.objectStore(STORE)
+      let added = 0
+      let existing = 0
+      for (const item of list) {
+        const req = store.get(item.id)
+        req.onsuccess = () => {
+          if (req.result === undefined) {
+            store.add(item)
+            added += 1
+          } else {
+            existing += 1
+          }
+        }
+      }
+      tx.oncomplete = () => resolve({ added, existing })
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error('restore batch aborted'))
+    })
+  } catch (err) {
+    // Surface the failure. Restore stops here; nothing is half-applied
+    // within this batch, and re-running the restore is safe (idempotent).
+    throw err
+  }
+}
+
+function lsPutIfAbsent(list) {
+  return lsTx('rw', (items) => {
+    const ids = new Set(items.map((i) => i.id))
+    let added = 0
+    let existing = 0
+    for (const it of list) {
+      if (ids.has(it.id)) {
+        existing += 1
+      } else {
+        items.push(it)
+        ids.add(it.id)
+        added += 1
+      }
+    }
+    return { added, existing }
+  })
+}

@@ -81,10 +81,24 @@ function clampInt(v, min, max, fallback) {
 
 // ── simple per-user rate limit (items / minute) ───────────────
 const rateBuckets = new Map()
+const RATE_WINDOW_MS = 60_000
+const RATE_MAX_BUCKETS = 50_000 // hard memory bound
+// Drop expired windows; if still over the cap, drop the oldest. Dropping a
+// window only resets that user's count (more permissive, never blocking).
+function pruneRateBuckets(now = Date.now()) {
+  for (const [k, b] of rateBuckets) if (now - b.start > RATE_WINDOW_MS) rateBuckets.delete(k)
+  let excess = rateBuckets.size - RATE_MAX_BUCKETS
+  for (const k of rateBuckets.keys()) {
+    if (excess-- <= 0) break
+    rateBuckets.delete(k)
+  }
+}
+setInterval(() => pruneRateBuckets(), RATE_WINDOW_MS).unref()
 function rateLimit(userId, n) {
   const now = Date.now()
+  if (!rateBuckets.has(userId) && rateBuckets.size >= RATE_MAX_BUCKETS) pruneRateBuckets(now)
   const b = rateBuckets.get(userId) || { start: now, count: 0 }
-  if (now - b.start > 60_000) {
+  if (now - b.start > RATE_WINDOW_MS) {
     b.start = now
     b.count = 0
   }
