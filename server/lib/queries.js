@@ -83,8 +83,28 @@ export function userStats(userId, days = 90) {
   }
 }
 
-/** Global 1-billion progress from real sums across all users. */
+// Community aggregates scan every transaction. They sit on the boot path
+// (/api/bootstrap), so caching them keeps each page load from blocking the
+// event loop. Every write in this process calls invalidateCommunityCache(),
+// so reads right after a write are still exact.
+const COMMUNITY_TTL_MS = 5_000
+let communityCache = null
+
+export function invalidateCommunityCache() {
+  communityCache = null
+}
+
+/** Cached wrapper around computeCommunityStats(). */
 export function communityStats() {
+  const nowMs = Date.now()
+  if (communityCache && nowMs - communityCache.at < COMMUNITY_TTL_MS) return communityCache.value
+  const value = computeCommunityStats()
+  communityCache = { at: nowMs, value }
+  return value
+}
+
+/** Global 1-billion progress from real sums across all users. */
+function computeCommunityStats() {
   const db = getDb()
   const goalRow = db
     .prepare(

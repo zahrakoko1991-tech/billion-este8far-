@@ -12,6 +12,7 @@ import { runMigrations } from './lib/migrate.js'
 import {
   userStats,
   communityStats,
+  invalidateCommunityCache,
   listGroupsFor,
   groupDetail,
   achievements,
@@ -123,8 +124,16 @@ function savePrefs(userId, prefs) {
 // ROUTES
 // ══════════════════════════════════════════════════════════════
 
+// Liveness + database readiness. 503 (not 200) when SQLite is unreachable,
+// so the proxy / monitors can tell "process up, DB broken" from "all good".
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, time: Date.now() })
+  try {
+    db.prepare('SELECT 1 AS ok').get()
+    res.json({ ok: true, db: 'ok', time: Date.now(), uptimeSec: Math.round(process.uptime()) })
+  } catch (err) {
+    console.error('[health] database probe failed:', err.message)
+    res.status(503).json({ ok: false, db: 'error', time: Date.now() })
+  }
 })
 
 // One round-trip bootstrap for the app shell.
@@ -205,6 +214,7 @@ app.post('/api/increments', (req, res) => {
     }
   })
 
+  invalidateCommunityCache()
   const stats = userStats(userId)
   res.json({
     applied,
@@ -322,6 +332,7 @@ app.post('/api/groups', (req, res) => {
       }
     }
   }
+  invalidateCommunityCache()
   res.status(201).json({ group: groupDetail(id, userId) })
 })
 
@@ -340,6 +351,7 @@ app.post('/api/groups/join', (req, res) => {
      ON CONFLICT(group_id, user_id) DO NOTHING`
   ).run(group.id, userId, Date.now())
 
+  invalidateCommunityCache()
   res.json({ group: groupDetail(group.id, userId) })
 })
 
@@ -383,6 +395,7 @@ app.post('/api/groups/:id/leave', (req, res) => {
        WHERE user_id = ? AND key = 'prefs' AND json_valid(value)`
     ).run(userId)
   })
+  invalidateCommunityCache()
   res.json({ ok: true })
 })
 
@@ -402,6 +415,9 @@ app.get('/api/export', (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="royal-istighfar-export-${userId}.json"`)
   res.json({ exportedAt: new Date().toISOString(), profile, prefs, transactions })
 })
+
+// Unknown API routes get a JSON 404 (never the SPA shell or an HTML page).
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }))
 
 // ── Static PWA (production) ───────────────────────────────────
 const distDir = path.join(ROOT, 'dist')
@@ -424,11 +440,34 @@ if (fs.existsSync(path.join(distDir, 'index.html'))) {
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   if (err?.type === 'entity.parse.failed') return bad(res, 'Invalid JSON body')
+  if (err?.type === 'entity.too.large') return bad(res, 'Request body too large', 413)
   console.error('[error]', err)
   res.status(500).json({ error: 'Internal server error' })
 })
 
-app.listen(PORT, '0.0.0.0', () => {
+const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`[royal-istighfar] listening on http://0.0.0.0:${PORT}`)
   console.log(`[royal-istighfar] today(UTC)=${utcDay()} migrations=${migrationResult.total}`)
 })
+
+// Keep-alive must outlive the reverse proxy's idle timeout (common cause of
+// intermittent 502s: the proxy reuses a socket Node has just closed).
+server.keepAliveTimeout = 65_000
+server.headersTimeout = 66_000
+
+// Graceful shutdown: stop accepting, let in-flight writes finish, then close
+// the database cleanly (WAL checkpoint). Clients keep their queued taps.
+function shutdown(signal) {
+  console.log(`[royal-istighfar] ${signal} received, shutting down`)
+  server.close(() => {
+    try {
+      db.close()
+    } catch {
+      /* already closed */
+    }
+    process.exit(0)
+  })
+  setTimeout(() => process.exit(0), 10_000).unref()
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'))
+process.on('SIGINT', () => shutdown('SIGINT'))

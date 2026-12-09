@@ -14,7 +14,8 @@ const PRIVACY = [
 export default function Profile() {
   const {
     userId, profile, prefs, saveProfile, savePrefs,
-    pending, lastSync, flush, syncing, syncError, online, loadError, bootstrap
+    pending, lastSync, flush, syncing, syncError, syncStatus, online, loadError, bootstrap,
+    retryParked
   } = useApp()
 
   const [form, setForm] = useState({ displayName: '', nickname: '', privacyMode: 1 })
@@ -202,6 +203,10 @@ export default function Profile() {
             <strong>{fmt(pending.count)}</strong>
           </li>
           <li>
+            <span>Sync state</span>
+            <strong className={syncStatus === 'failed' ? 'is-warn' : ''}>{syncStatus}</strong>
+          </li>
+          <li>
             <span>Parked (needs attention)</span>
             <strong className={pending.parked ? 'is-warn' : ''}>{fmt(pending.parked)}</strong>
           </li>
@@ -221,6 +226,11 @@ export default function Profile() {
           <button className="btn btn--gold" onClick={() => flush()} disabled={syncing || !online}>
             {syncing ? 'Syncing…' : 'Sync now'}
           </button>
+          {pending.parked > 0 && (
+            <button className="btn btn--ghost" onClick={() => retryParked()} disabled={syncing || !online}>
+              Retry {pending.parked} parked
+            </button>
+          )}
           <button className="btn btn--ghost" onClick={() => bootstrap()}>
             Refresh from server
           </button>

@@ -13,7 +13,8 @@
     "dev:server": "node server/index.js",
     "dev:client": "vite",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test:sync": "node scripts/sync-recovery-test.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",

@@ -1,11 +1,30 @@
-// Thin typed-by-convention API client. Same-origin only (no CORS knobs),
-// errors carry `.status` so the sync layer can distinguish retryable
-// (network/429/5xx) from permanent (4xx validation) failures.
+// Thin typed-by-convention API client. Same-origin only (no CORS knobs).
+// Errors carry `.status` so the sync layer can distinguish retryable
+// (network / timeout / 408 / 429 / 5xx) from permanent (4xx validation)
+// failures. A request that never gets an answer has no `.status`.
+
+// Tunable so tests can exercise timeouts quickly; production keeps 15 s.
+export const apiConfig = { timeoutMs: 15_000 }
+
 async function request(path, opts = {}) {
-  const res = await fetch(path, {
-    ...opts,
-    headers: opts.body ? { 'content-type': 'application/json' } : undefined
-  })
+  // Without a timeout a half-open connection (proxy waiting on a dead
+  // upstream) would hang the sync loop forever. Abort → retryable error.
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), apiConfig.timeoutMs)
+  let res
+  try {
+    res = await fetch(path, {
+      ...opts,
+      signal: controller.signal,
+      headers: opts.body ? { 'content-type': 'application/json' } : undefined
+    })
+  } catch (cause) {
+    const err = new Error('Could not reach the server')
+    err.cause = cause
+    throw err // no .status → treated as retryable network failure
+  } finally {
+    clearTimeout(timer)
+  }
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const err = new Error(body?.error || `Request failed (${res.status})`)

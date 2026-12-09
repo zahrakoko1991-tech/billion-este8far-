@@ -1408,3 +1408,16 @@ select.field { appearance: none; cursor: pointer; }
     background: rgba(10, 11, 13, 0.35);
   }
 }
+
+/* ── Sync states (Pending · Syncing · Synced · Failed) ───────── */
+.sync-pill.is-pending .sync-pill__dot { background: var(--gold-2); }
+.sync-pill.is-syncing .sync-pill__dot {
+  background: var(--gold-1);
+  animation: sync-pulse 0.9s ease-in-out infinite;
+}
+.sync-pill.is-synced .sync-pill__dot {
+  background: var(--emerald-bright);
+  box-shadow: 0 0 8px rgba(47, 143, 111, 0.8);
+}
+.sync-pill.is-failed .sync-pill__dot { background: #c8553d; }
+.sync-pill.is-failed .sync-pill__label { color: #e8957f; }

@@ -24,7 +24,7 @@ function parseHash() {
 }
 
 export default function App() {
-  const { ready, loadError, bootstrap, syncError, online, pending } = useApp()
+  const { ready, loadError, bootstrap, syncState, online, pending, retryParked } = useApp()
   const [route, setRoute] = useState(parseHash)
 
   useEffect(() => {
@@ -60,10 +60,20 @@ export default function App() {
           )}
         </div>
       )}
-      {online && syncError && (
+      {online && syncState.status === 'failed' && syncState.parked > 0 && (
+        <div className="net-banner net-banner--warn" role="alert">
+          <span className="net-dot" aria-hidden="true" />
+          {syncState.parked} contribution{syncState.parked === 1 ? '' : 's'} need attention — kept safely on this device.{' '}
+          <button className="link-btn" onClick={() => retryParked()}>
+            Retry them
+          </button>
+        </div>
+      )}
+      {online && syncState.status === 'failed' && syncState.lastError && (
         <div className="net-banner net-banner--warn" role="status">
           <span className="net-dot" aria-hidden="true" />
-          Sync issue: {syncError} — will retry automatically
+          Sync failed: {syncState.lastError}. Your {pending.count} pending contribution
+          {pending.count === 1 ? ' is' : 's are'} safe — retrying automatically (attempt {syncState.attempt}).
         </div>
       )}
       {loadError && (
