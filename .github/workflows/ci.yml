@@ -171,3 +171,63 @@ jobs:
           grep -qi '^x-content-type-options: nosniff' /tmp/hdrs || { echo "::error::missing nosniff"; exit 1; }
           grep -qi '^content-security-policy:' /tmp/hdrs || { echo "::error::missing CSP"; exit 1; }
           echo "PASS: HTTPS reachable, certificate valid, health ok, security headers present."
+
+  worker-gate:
+    name: Cloudflare Worker · real server code · API suites on a fresh Worker per suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and build the web app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Bundle the Worker from the real server code
+        run: |
+          cd cloudflare
+          npm ci
+          node build.mjs
+
+      - name: Worker gate (end-to-end API, verify, accounts, ownership, compete-free suites, stress)
+        run: node cloudflare/worker-gate.mjs
+
+  android-config:
+    name: Android brand kit · release blockers · validator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VITE_API_BASE: https://api-config-check.invalid
+      ANDROID_BUILD: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24 (Capacitor CLI 9.1)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install and build the web app
+        run: |
+          npm ci
+          npm run validate:pwa
+          npm run build
+
+      - name: Generate Android project (config only, no Gradle) and apply brand kit
+        run: |
+          npm install --no-save "@capacitor/core@^9.1.1" "@capacitor/cli@^9.1.1" "@capacitor/android@^9.1.1"
+          npx cap add android > cap.log 2>&1 || { tail -n 60 cap.log; exit 1; }
+          node scripts/android-brand.mjs
+
+      - name: Validate Android configuration
+        run: node scripts/validate-android.mjs

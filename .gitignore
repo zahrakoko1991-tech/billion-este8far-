@@ -52,3 +52,6 @@ android/keystore.properties
 cloudflare/build/
 cloudflare/dist/
 cloudflare/.wrangler/
+
+# Generated in CI by `npx cap add android` + scripts/android-brand.mjs (never committed)
+/android/

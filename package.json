@@ -36,7 +36,9 @@
     "test:legacy": "node scripts/legacy-recovery-test.mjs",
     "test:ui": "node scripts/ui-e2e-test.mjs",
     "worker:build": "npm --prefix cloudflare run build",
-    "test:worker": "npm --prefix cloudflare run test:worker"
+    "test:worker": "npm --prefix cloudflare run test:worker",
+    "test:e2e": "node scripts/e2e-api.mjs",
+    "android:brand": "node scripts/android-brand.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^9.1.1",

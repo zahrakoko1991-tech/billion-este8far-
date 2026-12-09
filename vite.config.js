@@ -9,7 +9,12 @@ import { resolveApiBase } from './src/lib/apiBase.js'
 // validated here, so a bad or sandbox URL fails the build instead of shipping.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
-  resolveApiBase(env.VITE_API_BASE) // throws on invalid configuration
+  const apiBase = resolveApiBase(env.VITE_API_BASE) // throws on invalid configuration
+  // The Android build (ANDROID_BUILD=1) has no same-origin API: it must name
+  // the HTTPS API origin, or the APK would call https://localhost/api and fail.
+  if (process.env.ANDROID_BUILD === '1' && !apiBase) {
+    throw new Error('ANDROID_BUILD=1 requires VITE_API_BASE=https://<api origin>. Refusing to build an APK with no API.')
+  }
 
   return {
     plugins: [react()],
