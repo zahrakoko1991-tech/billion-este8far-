@@ -32,10 +32,8 @@ jobs:
     environment: staging
     permissions:
       contents: read
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      STAGING_BOOTSTRAP_SECRET: ${{ secrets.STAGING_BOOTSTRAP_SECRET }}
+    # Secrets are NOT set at job level. Dependency install and build steps run
+    # without them, so package install scripts cannot read the deploy token.
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -47,6 +45,9 @@ jobs:
           cache: npm
 
       - name: Require Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -57,7 +58,7 @@ jobs:
       - name: Build web app (same-origin for the Worker)
         run: |
           set -euo pipefail
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           npm run validate:pwa
 
@@ -65,15 +66,18 @@ jobs:
         run: |
           set -euo pipefail
           cd cloudflare
-          npm ci
+          npm ci --ignore-scripts
           node build.mjs
 
       - name: Deploy Worker to staging
         id: deploy
         working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          npx wrangler deploy --name billion-este8far-staging > deploy.log 2>&1 || { cat deploy.log; exit 1; }
+          ./node_modules/.bin/wrangler deploy --name billion-este8far-staging > deploy.log 2>&1 || { cat deploy.log; exit 1; }
           cat deploy.log
           ORIGIN=$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -n1 || true)
           if [ -z "$ORIGIN" ]; then
@@ -86,13 +90,17 @@ jobs:
         # Enables the staging grant-admin hook used by the browser and competition checks.
         # Without the GitHub secret the hook stays disabled (404). Value goes via stdin only.
         working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STAGING_BOOTSTRAP_SECRET: ${{ secrets.STAGING_BOOTSTRAP_SECRET }}
         run: |
           set -euo pipefail
           if [ -z "${STAGING_BOOTSTRAP_SECRET:-}" ]; then
             echo "::notice::STAGING_BOOTSTRAP_SECRET not set; staging grant-admin hook stays disabled."
             exit 0
           fi
-          printf '%s' "$STAGING_BOOTSTRAP_SECRET" | npx wrangler secret put STAGING_BOOTSTRAP_SECRET --name billion-este8far-staging
+          printf '%s' "$STAGING_BOOTSTRAP_SECRET" | ./node_modules/.bin/wrangler secret put STAGING_BOOTSTRAP_SECRET --name billion-este8far-staging
 
       - name: Smoke test the deployed API
         env:

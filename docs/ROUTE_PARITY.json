@@ -1,0 +1,614 @@
+{
+  "summary": {
+    "routes": 67,
+    "matching": 67,
+    "mismatching": 0,
+    "missing_on_worker": 0,
+    "generated": "2026-12-09T21:14:14.903Z"
+  },
+  "matrix": [
+    {
+      "method": "GET",
+      "route": "/api/achievements",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 200,
+      "worker_auth": 200,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/audit",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/admin/competitions/:id/cancel",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/admin/competitions",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/admin/flags/:id",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/flags",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/holds",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/overview",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/admin/users/:userId/hold",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 403,
+      "worker_auth": 403,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/change-password",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 400,
+      "worker_auth": 400,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/login",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/logout-all",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 200,
+      "worker_auth": 200,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/logout",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/auth/me",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/register",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 400,
+      "worker_auth": 400,
+      "match": true
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/blocks/:userId",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/blocks",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/bootstrap",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/community",
+      "node_anon": 200,
+      "worker_anon": 200,
+      "node_auth": 200,
+      "worker_auth": 200,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/competitions/:id/join",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/competitions/:id/leave",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/competitions/:id",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/competitions",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/export",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/friends/:userId",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/friends/requests/:userId/accept",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/friends/requests/:userId/decline",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/friends/requests/:userId",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/friends/requests",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups/:id/activity",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/competitions",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/invitations/:inviteId/revoke",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups/:id/invitations",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/invitations",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/invite-code/rotate",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/join",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/leave",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "PUT",
+      "route": "/api/groups/:id/members/:userId/role",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/groups/:id/members/:userId",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups/:id/members",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/requests/:requestId/decision",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/groups/:id/requests/mine",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups/:id/requests",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups/:id/stats",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/:id/transfer",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/groups/:id",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups/:id",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "PATCH",
+      "route": "/api/groups/:id",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups/discover",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups/join",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/groups",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/groups",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/health",
+      "node_anon": 200,
+      "worker_anon": 200,
+      "node_auth": 200,
+      "worker_auth": 200,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/increments",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/invitations/:inviteId/:decision",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/invitations",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/notifications/read",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/notifications",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "PUT",
+      "route": "/api/profile",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/rankings/friends",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/rankings",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "PUT",
+      "route": "/api/settings",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "POST",
+      "route": "/api/social/friend-code/rotate",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/social",
+      "node_anon": 401,
+      "worker_anon": 401,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/api/stats",
+      "node_anon": 400,
+      "worker_anon": 400,
+      "node_auth": 401,
+      "worker_auth": 401,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/manifest.webmanifest",
+      "node_anon": 200,
+      "worker_anon": 200,
+      "node_auth": 200,
+      "worker_auth": 200,
+      "match": true
+    },
+    {
+      "method": "GET",
+      "route": "/sw.js",
+      "node_anon": 200,
+      "worker_anon": 200,
+      "node_auth": 200,
+      "worker_auth": 200,
+      "match": true
+    }
+  ]
+}

@@ -1,69 +1,37 @@
-# Cloudflare Workers + D1 — isolated proof of concept
+# BILLION ESTE8FAR — Cloudflare Worker (staging)
 
-**Status: IMPLEMENTED and LOCALLY TESTED. NOT DEPLOYED. No Cloudflare account has been used.**
-
-This folder is a proof of concept. It does not replace the Express server in `server/`,
-and it does not hold or migrate any real user data.
-
-## What it contains
+The Worker runs the **same server code** as `server/index.js`. `cloudflare/build.mjs`
+bundles it with a synchronous SQL shim over one SQLite-backed Durable Object
+(`BillionState`). It is not a separate re-implementation, and it is not deployed
+to production.
 
 | File | Purpose |
-|---|---|
-| `src/worker.js` | The API, route-for-route with `server/index.js`, using D1 instead of `node:sqlite`. |
-| `migrations/0001_init.sql` | Same schema as `server/migrations/001_init.sql`. |
-| `wrangler.toml` | Worker config. The database id is a **placeholder**: create a real one with `wrangler d1 create` only after owner approval. |
-| `contract-test.mjs` | Runs one scenario (57 steps) against two base URLs and compares every response. |
+| --- | --- |
+| `src/worker.js` | Entry point. Forwards `/api/*` to the Durable Object and serves static assets otherwise. Includes the staging-only `/api/staging/grant-admin` hook. |
+| `shim/db-do.js` | `getDb()` / `tx()` over `ctx.storage.sql`. Replaces `server/db.js` in the bundle. |
+| `shim/express.js`, `shim/fs.js` | Minimal Express-compatible router and the file shims the server needs. |
+| `build.mjs` | Builds `dist/worker.js` and embeds the migrations. |
+| `wrangler.toml` | Worker config. `ENVIRONMENT = "staging"`. There is no production environment here. |
+| `worker-gate.mjs` | Runs the black-box suites on a fresh Worker per suite, plus the route-parity check. |
 
-The rate limiter is the same module as the Express server (`server/lib/rateLimit.js`).
+## Verification
 
-## Run locally
+- `node cloudflare/worker-gate.mjs` (after `npm run build && node cloudflare/build.mjs`):
+  - `e2e-api`, `verify`, `accounts`, `ownership`, `stress`: black-box suites. `accounts` and `ownership` skip a few direct-database checks, and the count is printed.
+  - `parity-test`: one two-account-plus-one scenario covering accounts, friends, blocks, groups and invite codes, competitions, rankings, admin, notifications, privacy and logout. It takes every reference from an API response. The same file runs against Express (`API_BASE=http://127.0.0.1:8787`).
+  - `route parity`: every registered route is sent to Express and to the Worker with the same requests. The matrix is written to `docs/ROUTE_PARITY.json`.
+- `social-test` and `compete-test` remain Node-only. Their opaque references are read from the database, so they cannot run against the Worker. Their Express results are in the Node gate.
 
-```sh
-cd cloudflare && npm install
-npx wrangler d1 migrations apply royal-istighfar-poc --local --persist-to /tmp/ri-poc
-npx wrangler dev --local --port 8788 --persist-to /tmp/ri-poc      # Worker
-DB_FILE=/tmp/ri-express.db PORT=8787 node ../server/index.js      # Express, same contract
-npm run test:contract -- --a http://127.0.0.1:8787 --b http://127.0.0.1:8788
-```
+## Staging secrets
 
-Both servers must start with empty databases for a clean run. Each run uses fresh user and
-transaction IDs, so repeated runs against the same servers also pass.
+- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`: GitHub `staging` environment secrets, used only by the deploy steps of `deploy-staging.yml`.
+- `STAGING_BOOTSTRAP_SECRET` (32+ characters): optional. When set, enables the staging-only admin grant hook. Without it the hook returns 404.
+- Locally, put these in `cloudflare/.dev.vars`. That file is gitignored and must never be committed.
 
-## Test results (2026-12-09, local only)
+## Known limits (not verified)
 
-- Contract test: **57/57 passed**, repeated twice on the same servers.
-- Mutation: reintroducing `invite_code` in the Worker's public community query → the
-  contract test fails with `community: no invite codes exposed` and `community (public)`.
-- Backup and restore (local D1): `wrangler d1 export` produced a 9,121-line dump. Loading it
-  into a fresh database restored **9,042 transactions, total 9,159, 9,042 unique IDs, 15 users**,
-  matching the source exactly.
+- Real Cloudflare behaviour: latency, per-object storage limits, Durable Object eviction.
+- Concurrency under load on the real platform.
+- Restore from backup on the platform.
 
-## Not yet verified (requires a Cloudflare account or a deploy)
-
-- Behaviour on real Cloudflare infrastructure, including latency and D1 write speed.
-- CPU time per request on the real platform (Free plan limit: 10 ms). Local `wrangler dev`
-  does not measure this. Bootstrap is the heaviest route.
-- Daily quotas under load (100,000 requests/day; 100,000 rows written/day; 5,000,000 rows read/day).
-- Concurrency behaviour under real load. The contract test's concurrency step runs locally only.
-- Restore into a real D1 database and Time Travel restore.
-
-## Known differences from the Express server (documented, accepted for the PoC)
-
-1. **Rate limit is per isolate**, not global. A global limit needs a Durable Object (paid).
-2. **No 5-second community cache.** Stats are computed per request.
-3. **Batch writes are chunked** (100 statements per D1 batch). Each chunk is atomic, and the
-   whole request is idempotent by transaction id, so retries cannot double-count.
-4. **Health reports `uptimeSec: null`** (no process uptime in Workers).
-5. **Static frontend is not served** by this Worker. The PoC covers the API only.
-
-## Limits that matter (see docs/HOSTING_EVALUATION.md)
-
-- 10 ms CPU per request on Free (not measurable locally).
-- 100,000 requests per day across the account; 100,000 rows written per day.
-
-## Owner actions before any deploy
-
-1. Create or confirm a Cloudflare account (email signup). No card should be needed on the Free
-   plan, but confirm this on the signup page.
-2. Run `wrangler d1 create royal-istighfar-poc` and put the returned id in `wrangler.toml`.
-3. Decide the off-platform backup location (encrypted export).
+`contract-test.mjs` belongs to the earlier D1 proof of concept and is kept only for reference. It is not part of any gate.

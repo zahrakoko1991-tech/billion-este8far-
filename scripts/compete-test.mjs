@@ -2,8 +2,7 @@
 // API server with a FRESH database (the registration limit is 20/min per IP).
 //   npm run test:compete          (API_BASE defaults to http://127.0.0.1:8787)
 import crypto from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { localDb, dbOnly } from './lib/db-access.mjs'
+import { localDb, dbOnly, grantAdmin } from './lib/db-access.mjs'
 import { rankToken } from '../server/lib/competitions.js'
 import { refFor } from '../server/lib/refs.js'
 
@@ -81,11 +80,11 @@ const main = async () => {
   await befriend(A, C)
 
   // Make Z an admin with the real script (same path the owner would use).
-  execFileSync(process.execPath, ['scripts/make-admin.mjs', 'grant', Z.email], {
-    env: process.env,
-    stdio: 'pipe'
+  await grantAdmin(Z.email, { base: BASE })
+  dbOnly(ok, 'F privacy_mode set to 0 (hidden) before ranking checks', () => {
+    db.prepare('UPDATE users SET privacy_mode = 0 WHERE id = ?').run(F.userId)
+    return true
   })
-  db.prepare('UPDATE users SET privacy_mode = 0 WHERE id = ?').run(F.userId)
 
   let r = await call('GET', '/api/auth/me', { token: Z.token })
   ok('admin flag via script → isAdmin true in /api/auth/me', r.json?.isAdmin === true)

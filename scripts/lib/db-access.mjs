@@ -54,3 +54,30 @@ export function dbOnly(okFn, name, check) {
   }
   okFn(name, check())
 }
+
+// Grants the admin flag to an existing account on the target under test.
+// Local: the real owner script (scripts/make-admin.mjs) against the local DB.
+// Worker: the staging-only hook, which needs STAGING_BOOTSTRAP_SECRET in the
+// environment (the same secret the Worker was deployed with).
+export async function grantAdmin(email, { base }) {
+  if (process.env.WORKER_TARGET !== '1') {
+    const { execFileSync } = await import('node:child_process')
+    const path = await import('node:path')
+    const { fileURLToPath } = await import('node:url')
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+    execFileSync(process.execPath, [path.join(root, 'scripts/make-admin.mjs'), 'grant', email], {
+      env: process.env,
+      stdio: 'pipe'
+    })
+    return true
+  }
+  const secret = process.env.STAGING_BOOTSTRAP_SECRET || ''
+  if (secret.length < 32) throw new Error('grantAdmin on Worker needs STAGING_BOOTSTRAP_SECRET (>= 32 chars)')
+  const res = await fetch(`${base}/api/staging/grant-admin`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-bootstrap-secret': secret },
+    body: JSON.stringify({ email })
+  })
+  if (res.status !== 200) throw new Error(`grant-admin hook returned ${res.status}`)
+  return true
+}
