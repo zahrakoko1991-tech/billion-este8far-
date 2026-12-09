@@ -5,7 +5,9 @@ name: CI
 # branches is kept; none is skipped with `|| true`.
 #
 # Runs on pull requests and on pushes to main (not every branch: that doubled
-# every pull request run). Nothing here deploys.
+# every pull request run). It deploys only to STAGING, and only on a manual
+# dispatch with deploy_staging=true, after every gate above has passed.
+# Production is never deployed from this file.
 
 on:
   pull_request:
@@ -13,6 +15,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: 'Deploy the Worker to STAGING after all gates pass'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -231,3 +239,10 @@ jobs:
 
       - name: Validate Android configuration
         run: node scripts/validate-android.mjs
+
+  deploy-staging:
+    name: Deploy to staging (manual dispatch with deploy_staging=true)
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging == true
+    needs: [test, worker-gate]
+    uses: ./.github/workflows/deploy-staging.yml
+    secrets: inherit

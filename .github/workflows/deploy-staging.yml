@@ -17,6 +17,9 @@ name: Deploy staging (Cloudflare Workers + SQLite Durable Object)
 
 on:
   workflow_dispatch:
+  # Callable from ci.yml (manual dispatch, after all gates pass). Registered
+  # GitHub workflows must be on the default branch to be dispatched directly.
+  workflow_call:
 
 concurrency:
   group: deploy-staging
