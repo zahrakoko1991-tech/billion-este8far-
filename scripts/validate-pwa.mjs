@@ -65,7 +65,8 @@ ok('viewport-fit=cover (safe areas)', /viewport-fit=cover/.test(html))
 ok('theme-color meta present', /name="theme-color"/.test(html))
 ok('manifest linked', /rel="manifest"/.test(html))
 ok('root mount point present', /id="root"/.test(html))
-ok('Google Fonts preconnect (Amiri/Cormorant/Jakarta)', /fonts\.googleapis\.com/.test(html))
+ok('no third-party font host in HTML (fonts are self-hosted)', !/fonts\.(googleapis|gstatic)\.com/.test(html))
+ok('document is Arabic RTL (lang=ar dir=rtl)', /<html[^>]*lang="ar"/.test(html) && /<html[^>]*dir="rtl"/.test(html))
 
 // referenced local assets exist
 const refs = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1])
