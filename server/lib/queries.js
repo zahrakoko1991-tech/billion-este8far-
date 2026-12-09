@@ -180,7 +180,7 @@ export function listGroupsFor(userId) {
               (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS members
        FROM group_members gm
        JOIN groups g ON g.id = gm.group_id
-       WHERE gm.user_id = ?
+       WHERE gm.user_id = ? AND g.deleted_at IS NULL
        ORDER BY gm.joined_at DESC`
     )
     .all(userId, userId)
@@ -191,7 +191,7 @@ export function listGroupsFor(userId) {
 export function groupDetail(groupId, viewerId) {
   const db = getDb()
   const group = db
-    .prepare('SELECT * FROM groups WHERE id = ?')
+    .prepare('SELECT * FROM groups WHERE id = ? AND deleted_at IS NULL')
     .get(groupId)
   if (!group) return null
 

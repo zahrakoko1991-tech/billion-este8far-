@@ -189,3 +189,41 @@ without approval.
 - The Cloudflare Worker PoC does not yet enforce sessions or include account routes.
 - Privacy and terms pages do not yet describe accounts. Legal review is still required.
 - Real-device and staging tests: not performed.
+
+## Turn 6 (continued): friends, blocks and groups
+
+Built on the session model above. Groups that predate accounts keep working in device mode; friends and invitations require a session.
+
+| Feature | Backend | UI | Tests |
+|---|---|---|---|
+| Friend codes (10 characters, no 0/O/1/I). No user search. Rotate the code to invalidate it. | `server/lib/social.js` | Friends tab | `test:social` |
+| Friend requests: send, accept, decline, cancel, remove. Accepting only by the recipient, once (conditional update). | `social.js` | Friends tab | `test:social` (cross-account, double accept) |
+| Block and unblock. A block removes the friendship and revokes pending invitations from the blocked person. Blocked people get "not found" (no disclosure). | `social.js` | Friends tab | `test:social` |
+| Public and private groups. Discovery lists public groups only. | `server/lib/groups.js` | Circles tab | `test:social` (private hidden, discovery) |
+| Create, edit, join, leave, delete (soft delete; contributions keep their group id). | `groups.js` | Circle detail | `test:social` |
+| Join modes: `open` (code or public join adds the member at once) or `approval` (creates a request). | `groups.js`, migration 003 | Create/edit forms | `test:social` (202, duplicate, concurrent) |
+| Roles: owner, admin, member. Role changes, transfer, removal, and request/invite decisions are checked on the server inside the write transaction. | `groups.js` | Member actions (only shown where allowed) | `test:social` (role escalation, admin limits) |
+| Invitations: friends only, no blocks, no duplicates, 30 per inviter per day, revocable. The invitation payload never includes the invite code. | `groups.js` | Invites tab, circle detail | `test:social` (non-friend, blocked, duplicate, wrong recipient) |
+| Member list, activity (audit trail, labels only, members only), statistics (total, mine, active in 7 days, daily bars). | `groups.js` | Circle detail | `test:social` |
+| Audit log for every membership, role, invitation, request, and settings change. Audit detail never stores invite codes. | migration 003 `audit_log` | Activity list | `test:social` |
+
+**Access rules, enforced on the server:**
+- A non-member gets 404 for any group they cannot see, including private groups and deleted groups. A 403 would reveal that the group exists.
+- Only the owner sees the invite code, and only the owner can rotate it.
+- Owner-only: visibility, join mode, role changes, transfer, deletion, code rotation. Admins can remove plain members only, and cannot touch the owner or other admins.
+- Contributions to a deleted group are refused, and so are contributions from a non-member. The increments check was changed to ignore deleted groups.
+
+**Fixes made during this work (found by the tests):**
+- Group routes used `req.body.userId` both as the acting user (`requireUser`) and as a target. Target fields are now `targetUserId`, so a transfer or invitation cannot be read as acting for someone else.
+- Leaving as the sole owner used to hard-delete the group, which would orphan contribution history. It is now a soft delete.
+
+**Migration 003 (`003_social.sql`):** rebuilds `group_members` to allow `admin`, and copies existing rows. Existing groups get `visibility = private` and `join_mode = open`, so existing invite codes keep working. Verified by an upgrade test: 2 members, 25 contributions (sum 250), invite code preserved, `integrity_check` ok, no foreign-key violations.
+
+**Test results (local, fresh databases):** verify 28/28, accounts 30/30, ownership 32/32, stress 9/9, offline 10/10, unit, queue, PWA, config, rate limit, backup, sync, build, `test:social` 159/159 (its own server on port 8790 and its own database, as in CI).
+
+**Not verified:**
+- The new screens have not been clicked in a browser (Chromium download blocked in this sandbox). SSR render checks pass: RTL, Arabic tabs, Arabic error messages, no English UI strings.
+- The Cloudflare Worker PoC does not include the friend, block, or group routes. Those routes exist only in the Express API.
+- No staging deployment, no real-device test, no email.
+
+**Still missing (next steps, in order):** browser click-through of the Friends/Circles screens; Worker parity for social routes; competitions; rankings; anti-fraud; admin dashboard; notifications.

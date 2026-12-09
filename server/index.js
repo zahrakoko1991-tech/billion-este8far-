@@ -8,6 +8,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import express from 'express'
 import { getDb, tx, ROOT, MIGRATIONS_DIR } from './db.js'
+import { registerSocialRoutes } from './lib/social.js'
+import { registerGroupRoutes } from './lib/groups.js'
 import { runMigrations } from './lib/migrate.js'
 import { createRateLimiter } from './lib/rateLimit.js'
 import {
@@ -25,7 +27,6 @@ import {
   communityStats,
   invalidateCommunityCache,
   listGroupsFor,
-  groupDetail,
   achievements,
   utcDay
 } from './lib/queries.js'
@@ -317,7 +318,10 @@ app.post('/api/increments', (req, res) => {
     if (groupId) {
       if (!ID_RE.test(groupId)) return bad(res, 'Invalid groupId')
       const member = db
-        .prepare('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?')
+        .prepare(
+          `SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id
+            WHERE m.group_id = ? AND m.user_id = ? AND g.deleted_at IS NULL`
+        )
         .get(groupId, userId)
       if (!member) return bad(res, 'Not a member of that group', 403)
     }
@@ -417,116 +421,6 @@ app.put('/api/settings', (req, res) => {
   res.json({ prefs })
 })
 
-// ── Private groups ────────────────────────────────────────────
-function makeInviteCode() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no confusable 0/O/1/I
-  let out = ''
-  for (const b of crypto.randomBytes(6)) out += alphabet[b % alphabet.length]
-  return out
-}
-
-app.post('/api/groups', (req, res) => {
-  const userId = requireUser(req, res)
-  if (!userId) return
-  ensureUser(userId)
-  const name = cleanStr(req.body?.name ?? '', 60)
-  if (name.length < 2) return bad(res, 'Group name must be at least 2 characters')
-  const goal = clampInt(req.body?.goal, 1, 1_000_000_000, 1_000_000)
-
-  const id = crypto.randomUUID()
-  let inviteCode = makeInviteCode()
-  for (let i = 0; i < 5; i++) {
-    try {
-      tx((d) => {
-        d.prepare(
-          `INSERT INTO groups (id, name, goal, invite_code, created_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`
-        ).run(id, name, goal, inviteCode, userId, Date.now())
-        d.prepare(
-          `INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)`
-        ).run(id, userId, Date.now())
-      })
-      break
-    } catch (err) {
-      const msg = String(err.message)
-      if (msg.includes('UNIQUE') && msg.includes('invite_code')) {
-        if (i >= 4) return bad(res, 'Could not allocate invite code', 500)
-        inviteCode = makeInviteCode()
-      } else {
-        throw err
-      }
-    }
-  }
-  invalidateCommunityCache()
-  res.status(201).json({ group: groupDetail(id, userId) })
-})
-
-app.post('/api/groups/join', (req, res) => {
-  const userId = requireUser(req, res)
-  if (!userId) return
-  ensureUser(userId)
-  const code = cleanStr(req.body?.code ?? '', 6).toUpperCase()
-  if (!CODE_RE.test(code)) return bad(res, 'Invite code must be 6 characters')
-
-  const group = db.prepare('SELECT id FROM groups WHERE invite_code = ?').get(code)
-  if (!group) return bad(res, 'No group found for that code', 404)
-
-  db.prepare(
-    `INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)
-     ON CONFLICT(group_id, user_id) DO NOTHING`
-  ).run(group.id, userId, Date.now())
-
-  invalidateCommunityCache()
-  res.json({ group: groupDetail(group.id, userId) })
-})
-
-app.get('/api/groups', (req, res) => {
-  const userId = requireUser(req, res)
-  if (!userId) return
-  res.json({ groups: listGroupsFor(userId) })
-})
-
-app.get('/api/groups/:id', (req, res) => {
-  const userId = requireUser(req, res)
-  if (!userId) return
-  const detail = groupDetail(req.params.id, userId)
-  // Non-members get the same 404 as an unknown id: no member list, no totals.
-  const me = detail?.members.find((m) => m.isViewer)
-  if (!detail || !me) return bad(res, 'Group not found', 404)
-  // The invite code lets its holder join a private group. Only the owner sees it.
-  if (me.role !== 'owner') delete detail.inviteCode
-  res.json({ group: detail, isMember: true })
-})
-
-app.post('/api/groups/:id/leave', (req, res) => {
-  const userId = requireUser(req, res)
-  if (!userId) return
-  const detail = groupDetail(req.params.id, userId)
-  if (!detail) return bad(res, 'Group not found', 404)
-  const me = detail.members.find((m) => m.isViewer)
-  if (!me) return bad(res, 'Not a member', 403)
-  if (me.role === 'owner' && detail.members.length > 1) {
-    return bad(res, 'Owners cannot leave a group they created while others remain', 409)
-  }
-  tx((d) => {
-    if (me.role === 'owner' && detail.members.length === 1) {
-      // Last member (owner) leaves → remove the now-empty group entirely.
-      d.prepare('DELETE FROM groups WHERE id = ?').run(req.params.id)
-    } else {
-      d.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').run(
-        req.params.id,
-        userId
-      )
-    }
-    d.prepare(
-      `UPDATE settings SET value = json_remove(value, '$.activeGroup')
-       WHERE user_id = ? AND key = 'prefs' AND json_valid(value)`
-    ).run(userId)
-  })
-  invalidateCommunityCache()
-  res.json({ ok: true })
-})
-
 // ── Data export (the user owns their data) ────────────────────
 // ── accounts ──────────────────────────────────────────────────
 // Login is opt-in: existing device-id routes keep working unchanged. Account
@@ -590,6 +484,10 @@ function requireSession(req, res) {
   }
   return sess
 }
+
+// ── Friends, blocks and groups (session or device, per route) ──
+registerSocialRoutes(app, { requireSession, authLimit, bad, tx, ensureUser })
+registerGroupRoutes(app, { requireUser, authLimit, bad, ensureUser, cleanStr, clampInt, CODE_RE, ID_RE })
 
 app.post('/api/auth/register', (req, res) => {
   if (!authLimit('auth-register', clientIp(req), 20)) return bad(res, 'Too many attempts. Try again later.', 429)

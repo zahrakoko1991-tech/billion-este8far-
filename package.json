@@ -30,7 +30,8 @@
     "test": "npm run test:unit && npm run test:queue && npm run validate:pwa",
     "android:sync": "npx cap sync android",
     "test:accounts": "node scripts/accounts-test.mjs",
-    "test:ownership": "node scripts/ownership-test.mjs"
+    "test:ownership": "node scripts/ownership-test.mjs",
+    "test:social": "node scripts/social-test.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^9.1.1",

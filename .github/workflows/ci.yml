@@ -93,6 +93,18 @@ jobs:
       - name: Ownership tests (cross-account access refused, sessions, private group invite codes)
         run: npm run test:ownership
 
+      - name: Friends, blocks and groups tests (authz, privacy, role escalation, invitation abuse, concurrent membership)
+        # Own server and fresh database: the registration limit is per IP per minute,
+        # and the earlier suites use most of that budget.
+        run: |
+          DB_FILE="$RUNNER_TEMP/social.db" PORT=8790 node server/index.js > social-server.log 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8790/api/health > /dev/null && break; sleep 1; done
+          DB_FILE="$RUNNER_TEMP/social.db" API_BASE=http://127.0.0.1:8790 npm run test:social
+          RC=$?
+          kill $SERVER_PID 2>/dev/null
+          exit $RC
+
       - name: Counter integrity stress test against the running server (1 / 100 / 1000 · duplicates · concurrency)
         run: npm run test:stress
 

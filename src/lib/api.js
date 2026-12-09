@@ -34,7 +34,7 @@ function authHeaders(base = {}) {
   return authToken ? { ...base, authorization: `Bearer ${authToken}` } : base
 }
 
-async function request(path, opts = {}) {
+export async function request(path, opts = {}) {
   // Without a timeout a half-open connection (proxy waiting on a dead
   // upstream) would hang the sync loop forever. Abort → retryable error.
   const controller = new AbortController()
