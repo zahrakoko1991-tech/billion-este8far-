@@ -14,6 +14,26 @@ export const API_BASE = resolveApiBase(
 // Tunable so tests can exercise timeouts quickly; production keeps 15 s.
 export const apiConfig = { timeoutMs: 15_000 }
 
+// ── session (bearer token) ─────────────────────────────────────
+// The token is set by the app state after sign-in. When the server refuses a
+// token (expired, revoked, signed out elsewhere), onAuthLost is called so the
+// app can drop the session and show the sign-in screen.
+let authToken = null
+let authLostHandler = null
+export function setAuthToken(token) {
+  authToken = token || null
+}
+export function onAuthLost(fn) {
+  authLostHandler = fn
+}
+// These answer 401 for reasons other than a dead session (wrong password,
+// wrong current password), so they must not drop the session.
+const KEEP_SESSION_ON_401 = ['/api/auth/login', '/api/auth/register', '/api/auth/change-password']
+
+function authHeaders(base = {}) {
+  return authToken ? { ...base, authorization: `Bearer ${authToken}` } : base
+}
+
 async function request(path, opts = {}) {
   // Without a timeout a half-open connection (proxy waiting on a dead
   // upstream) would hang the sync loop forever. Abort → retryable error.
@@ -24,7 +44,7 @@ async function request(path, opts = {}) {
     res = await fetch(API_BASE + path, {
       ...opts,
       signal: controller.signal,
-      headers: opts.body ? { 'content-type': 'application/json' } : undefined
+      headers: authHeaders(opts.body ? { 'content-type': 'application/json' } : {})
     })
   } catch (cause) {
     const err = new Error('Could not reach the server')
@@ -35,6 +55,9 @@ async function request(path, opts = {}) {
   }
   const body = await res.json().catch(() => null)
   if (!res.ok) {
+    if (res.status === 401 && authToken && !KEEP_SESSION_ON_401.includes(path.split('?')[0])) {
+      authLostHandler?.()
+    }
     const err = new Error(body?.error || `Request failed (${res.status})`)
     err.status = res.status
     throw err
@@ -89,5 +112,29 @@ export const api = {
       body: '{}'
     }),
 
-  exportUrl: (userId) => `${API_BASE}/api/export?userId=${encodeURIComponent(userId)}`
+  exportUrl: (userId) => `${API_BASE}/api/export?userId=${encodeURIComponent(userId)}`,
+
+  /** Authenticated export download (the bare URL cannot carry the bearer token). */
+  exportFetch: (userId) =>
+    fetch(api.exportUrl(userId), { headers: authHeaders() }),
+
+  // ── accounts ─────────────────────────────────────────────────
+  register: (email, password, userId) =>
+    request('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, userId })
+    }),
+  login: (email, password) =>
+    request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    }),
+  logout: () => request('/api/auth/logout', { method: 'POST', body: '{}' }),
+  logoutAll: () => request('/api/auth/logout-all', { method: 'POST', body: '{}' }),
+  me: () => request('/api/auth/me'),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword })
+    })
 }

@@ -124,7 +124,7 @@ export default function Groups() {
                   <button className="group-card" onClick={() => openDetail(g.id)}>
                     <span className="group-card__top">
                       <span className="group-card__name">{g.name}</span>
-                      <span className="group-card__code">{g.invite_code}</span>
+                      {g.invite_code && <span className="group-card__code">{g.invite_code}</span>}
                     </span>
                     <ProgressFiligree value={g.total} max={g.goal} size="sm" compact />
                     <span className="group-card__meta">
@@ -222,9 +222,11 @@ export default function Groups() {
           <div className="card">
             <div className="card__head">
               <span className="card__title">{detail.name}</span>
-              <button className="chip chip--copy" onClick={copyInvite}>
-                {detail.copied ? 'Copied ✓' : `Code ${detail.inviteCode}`}
-              </button>
+              {detail.inviteCode && (
+                <button className="chip chip--copy" onClick={copyInvite}>
+                  {detail.copied ? 'Copied ✓' : `Code ${detail.inviteCode}`}
+                </button>
+              )}
             </div>
             <ProgressFiligree value={detail.total} max={detail.goal} label="Circle progress" compact />
             <div className="action-pair action-pair--tight">

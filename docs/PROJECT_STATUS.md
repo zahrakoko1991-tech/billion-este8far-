@@ -161,3 +161,31 @@ without approval.
 - Cloudflare Worker PoC does not yet include the account routes (it is still a PoC, not the live backend).
 - Staging deployment, real-device testing, and a signed release: blocked. The sandbox cannot reach Cloudflare's API or deploy, and no physical device is connected.
 - Privacy and terms pages describe the app as it was. They must be updated for accounts (email and hashed password storage) and reviewed before accounts go live. This is a legal-review item, not a code edit.
+
+## Turn 6: sign-in screens, enforced ownership, group privacy
+
+| Area | Status | Evidence |
+|---|---|---|
+| Arabic RTL account screens: login, register, signed-in account, sign out (this device / all devices), change password. Arabic error messages mapped from API status. | IMPLEMENTED. Server-side render verified (RTL markup, tabs, error mapping). **Not clicked in a real browser: Chromium download is blocked in this sandbox.** | SSR smoke test (scratch, not committed); `npm run build` |
+| Session persistence (`bi_session` in local storage), expiry check on load, revocation handled: a 401 from the server drops the session and returns to sign-in. | IMPLEMENTED and tested at the API level | `test:accounts` (revocation, expiry via DB), `test:ownership` |
+| Personal data routes require the account session. A session's user id is the only one that can be used; another user's id gets 403. A device id that has an account gets 401 without a session. Invalid or non-bearer auth headers get 401. | IMPLEMENTED | `test:ownership` 32/32; mutant tests below |
+| Private groups: non-members get 404 (no member list, no totals); only the owner gets the invite code; the group list shows the code to the owner only. | IMPLEMENTED. **This closes a leak**: any user who knew a group id could read its invite code and join. | `test:ownership` (group checks); mutant (non-member check removed) fails |
+| Sign-out refused while contributions are unsynced (they would otherwise be attributed to the next person on the device). | IMPLEMENTED | UI and context logic; not browser-tested |
+
+**Mutant checks (restored byte-identical after each):** session revocation ignored → `test:accounts` fails 3; non-member group check removed → `test:ownership` fails.
+
+**Gate run on the merged tree, fresh DB:** verify 28/28, accounts 30/30, ownership 32/32, stress 9/9, offline 10/10, unit 13/13, queue, PWA, config, rate limit, backup, sync, build, `npm test`.
+
+**Transition rules (documented behavior):**
+- Registration binds the device's existing contributions to the new account. No rows are moved or rewritten.
+- Signing in on a second device switches that device to the account. Contributions synced from the device before sign-in remain under the device record. They are not claimed automatically.
+- Contributions still pending on a device upload to whichever account is active at sync time.
+- Devices without an account still work without a session (legacy mode). This gap closes when sign-in becomes mandatory.
+
+**Not done in this turn:**
+- Friends, friend requests, group roles beyond owner/member, membership requests, public groups, competitions, rankings, anti-fraud, admin dashboard, notifications, prizes. These remain NOT STARTED.
+- Old-app import (1,488 contributions): needs an export from the installed old app. The old app's export path is not verified, and nothing on the phone has been touched.
+- Password recovery and email verification: need an email provider; none is configured. Nothing is sent.
+- The Cloudflare Worker PoC does not yet enforce sessions or include account routes.
+- Privacy and terms pages do not yet describe accounts. Legal review is still required.
+- Real-device and staging tests: not performed.

@@ -1,7 +1,7 @@
 // Account and session tests against a RUNNING API server.
 //   npm run test:accounts        (API_BASE defaults to http://127.0.0.1:8787)
 //
-// Run it once per server start: registration is limited to 10 per minute per IP,
+// Run it once per server start: registration is limited to 20 per minute per IP,
 // and the test makes 7 registrations.
 // Checks: registration binds to a device id without changing its data; login
 // is generic on failure; sessions are revocable; password change signs out the
@@ -76,8 +76,10 @@ async function main() {
   ok('register → 201 with token bound to the device user', r.status === 201 && typeof r.json?.token === 'string' && r.json.userId === uid, JSON.stringify(r.json))
   const token1 = r.json?.token
 
-  r = await call('GET', `/api/stats?userId=${uid}`)
+  r = await call('GET', `/api/stats?userId=${uid}`, { token: token1 })
   ok('registration does not change existing contributions', r.json?.lifetime === 3, JSON.stringify(r.json))
+  r = await call('GET', `/api/stats?userId=${uid}`)
+  ok('after registration the device id alone is refused (401)', r.status === 401, String(r.status))
 
   // 2. Validation
   r = await call('POST', '/api/auth/register', { body: { email: 'not-an-email', password: PW, userId: deviceId() } })

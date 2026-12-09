@@ -13,7 +13,7 @@ const PRIVACY = [
 
 export default function Profile() {
   const {
-    userId, profile, prefs, saveProfile, savePrefs,
+    userId, session, profile, prefs, saveProfile, savePrefs,
     pending, lastSync, flush, syncing, syncError, syncStatus, online, loadError, bootstrap,
     retryParked
   } = useApp()
@@ -72,7 +72,7 @@ export default function Profile() {
   async function exportData() {
     setExportMsg('')
     try {
-      const res = await fetch(api.exportUrl(userId))
+      const res = await api.exportFetch(userId)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -291,6 +291,20 @@ export default function Profile() {
         </p>
         <a className="btn btn--ghost" href="#/backup">
           Open backup & restore
+        </a>
+      </div>
+
+      <div className="card note-card">
+        <div className="card__head">
+          <span className="card__title">Account</span>
+        </div>
+        <p>
+          {session
+            ? `Signed in as ${session.email}. Your contributions sync to this account.`
+            : 'Create an account or sign in to keep your contributions and groups across devices.'}
+        </p>
+        <a className="btn btn--ghost" href="#/account">
+          {session ? 'Manage account' : 'Sign in or create account'}
         </a>
       </div>
 

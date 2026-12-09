@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../lib/api'
+import { api, setAuthToken, onAuthLost } from '../lib/api'
 import { qEnqueue, qAll, qRemove, qUpdate, qFlushable, qSums } from '../lib/syncQueue'
 import { createSyncEngine, SYNC_STATUS } from '../lib/syncEngine'
 
@@ -17,6 +17,7 @@ export const DEFAULT_PREFS = {
 }
 
 const USER_KEY = 'ri_user_id'
+const SESSION_KEY = 'bi_session'
 const SAFETY_TICK_MS = 10_000 // backstop only; the engine enforces backoff
 
 /** Stable device-local identity. Generated once, persisted forever —
@@ -33,6 +34,30 @@ function getOrCreateUserId() {
   }
 }
 
+/** Saved sign-in, or null. An expired or malformed session is discarded here. */
+function loadSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const sess = JSON.parse(raw)
+    if (!sess?.token || !sess?.userId || !(sess.expiresAt > Date.now())) {
+      localStorage.removeItem(SESSION_KEY)
+      return null
+    }
+    return sess
+  } catch {
+    return null
+  }
+}
+function saveSession(sess) {
+  try {
+    if (sess) localStorage.setItem(SESSION_KEY, JSON.stringify(sess))
+    else localStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* storage unavailable: the session lasts for this page only */
+  }
+}
+
 const EMPTY_SYNC = {
   status: SYNC_STATUS.PENDING,
   pending: 0,
@@ -46,7 +71,13 @@ const EMPTY_SYNC = {
 }
 
 export function AppProvider({ children }) {
-  const [userId] = useState(getOrCreateUserId)
+  // Device identity: always present, used when nobody is signed in.
+  const [deviceId] = useState(getOrCreateUserId)
+  // Account session: when present, the account's user id is the active one.
+  const [session, setSession] = useState(loadSession)
+  const userId = session?.userId ?? deviceId
+  // Set during render so the first request after sign-in already carries it.
+  setAuthToken(session?.token ?? null)
   const [ready, setReady] = useState(false)
   const [loadError, setLoadError] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -102,6 +133,15 @@ export function AppProvider({ children }) {
       }),
     [userId]
   )
+
+  // The server refused the session (expired, or revoked on another device).
+  useEffect(() => {
+    onAuthLost(() => {
+      saveSession(null)
+      setSession(null)
+    })
+    return () => onAuthLost(null)
+  }, [])
 
   // StrictMode runs cleanup then re-runs effects in development; resume()
   // makes that cycle safe instead of leaving a dead engine behind.
@@ -296,9 +336,60 @@ export function AppProvider({ children }) {
   const syncError = syncState.lastError || actionError || null
   const lastSync = syncState.lastSyncAt
 
+  // ── accounts ────────────────────────────────────────────────
+  // mode 'register' binds this device's existing data to the new account;
+  // mode 'login' switches this device to that account. Contributions still
+  // pending on this device upload to whichever account is active at sync time.
+  const signIn = useCallback(
+    async (mode, email, password) => {
+      const r =
+        mode === 'register'
+          ? await api.register(email, password, deviceId)
+          : await api.login(email, password)
+      const next = { token: r.token, userId: r.userId, email: r.email, expiresAt: r.expiresAt }
+      saveSession(next)
+      setSession(next)
+      return next
+    },
+    [deviceId]
+  )
+
+  // Sign-out is refused while contributions are unsynced: they would otherwise
+  // be attributed to whoever signs in next on this device.
+  const signOut = useCallback(async () => {
+    if ((pending.count ?? 0) > 0) throw new Error('PENDING_SYNC')
+    try {
+      await api.logout()
+    } catch {
+      /* already revoked or unreachable: clearing locally is still correct */
+    }
+    saveSession(null)
+    setSession(null)
+  }, [pending.count])
+
+  const signOutEverywhere = useCallback(async () => {
+    if ((pending.count ?? 0) > 0) throw new Error('PENDING_SYNC')
+    try {
+      await api.logoutAll()
+    } catch {
+      /* local session is cleared regardless */
+    }
+    saveSession(null)
+    setSession(null)
+  }, [pending.count])
+
+  const changePassword = useCallback((currentPassword, newPassword) => {
+    return api.changePassword(currentPassword, newPassword)
+  }, [])
+
   const value = useMemo(
     () => ({
       userId,
+      session,
+      signIn,
+      signOut,
+      signOutEverywhere,
+      changePassword,
       ready,
       loadError,
       profile,
@@ -328,7 +419,8 @@ export function AppProvider({ children }) {
       refreshGroups
     }),
     [
-      userId, ready, loadError, profile, prefs, stats, community, groups,
+      userId, session, signIn, signOut, signOutEverywhere, changePassword,
+      ready, loadError, profile, prefs, stats, community, groups,
       online, pending, syncState, lastSync, syncing, syncError, tap, flush,
       retryParked, refreshQueue, bootstrap, saveProfile, savePrefs, createGroup, joinGroup,
       leaveGroup, loadGroup, refreshCommunity, refreshGroups

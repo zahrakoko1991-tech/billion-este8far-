@@ -169,7 +169,9 @@ export function listGroupsFor(userId) {
   const db = getDb()
   return db
     .prepare(
-      `SELECT g.id, g.name, g.goal, g.invite_code, g.created_at,
+      `SELECT g.id, g.name, g.goal,
+              CASE WHEN gm.role = 'owner' THEN g.invite_code ELSE NULL END AS invite_code,
+              g.created_at,
               gm.role, gm.joined_at,
               COALESCE((SELECT SUM(t.amount) FROM transactions t
                         WHERE t.group_id = g.id AND t.user_id = ?), 0) AS my_total,

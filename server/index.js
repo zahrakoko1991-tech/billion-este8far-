@@ -162,13 +162,41 @@ function rateLimit(userId, n, bucket = 'inc', max = 3000) {
 }
 
 // ── helpers ───────────────────────────────────────────────────
+// Ownership gate for every personal-data route. Returns the user id the request
+// may act for, or null after writing the response.
+//  - Valid bearer session  → that account's user id. A different `userId` in the
+//    request is refused (403): one account can never act for another.
+//  - Bearer header present but invalid/expired/revoked → 401.
+//  - No session, and the device id belongs to an account → 401 (the device id
+//    alone is not enough once an account exists for it).
+//  - No session, device id without an account → legacy device mode (unchanged
+//    for users who have not registered yet; see docs/PROJECT_STATUS.md).
 function requireUser(req, res) {
-  const userId = String(req.query.userId ?? req.body?.userId ?? '')
-  if (!ID_RE.test(userId)) {
+  const requested = String(req.query.userId ?? req.body?.userId ?? '')
+  const hasAuthHeader = Boolean(req.headers.authorization)
+  const sess = sessionFrom(req)
+  if (sess) {
+    if (requested && requested !== sess.user_id) {
+      bad(res, 'Forbidden', 403)
+      return null
+    }
+    return sess.user_id
+  }
+  if (hasAuthHeader) {
+    res.setHeader('WWW-Authenticate', 'Bearer')
+    bad(res, 'Sign-in required', 401)
+    return null
+  }
+  if (!ID_RE.test(requested)) {
     bad(res, 'Invalid or missing userId')
     return null
   }
-  return userId
+  if (db.prepare('SELECT 1 FROM accounts WHERE user_id = ?').get(requested)) {
+    res.setHeader('WWW-Authenticate', 'Bearer')
+    bad(res, 'Sign-in required', 401)
+    return null
+  }
+  return requested
 }
 
 function ensureUser(userId) {
@@ -462,9 +490,12 @@ app.get('/api/groups/:id', (req, res) => {
   const userId = requireUser(req, res)
   if (!userId) return
   const detail = groupDetail(req.params.id, userId)
-  if (!detail) return bad(res, 'Group not found', 404)
-  const isMember = detail.members.some((m) => m.isViewer)
-  res.json({ group: detail, isMember })
+  // Non-members get the same 404 as an unknown id: no member list, no totals.
+  const me = detail?.members.find((m) => m.isViewer)
+  if (!detail || !me) return bad(res, 'Group not found', 404)
+  // The invite code lets its holder join a private group. Only the owner sees it.
+  if (me.role !== 'owner') delete detail.inviteCode
+  res.json({ group: detail, isMember: true })
 })
 
 app.post('/api/groups/:id/leave', (req, res) => {
@@ -561,7 +592,7 @@ function requireSession(req, res) {
 }
 
 app.post('/api/auth/register', (req, res) => {
-  if (!authLimit('auth-register', clientIp(req), 10)) return bad(res, 'Too many attempts. Try again later.', 429)
+  if (!authLimit('auth-register', clientIp(req), 20)) return bad(res, 'Too many attempts. Try again later.', 429)
   const email = normalizeEmail(req.body?.email)
   if (!email) return bad(res, 'Enter a valid email address')
   const problem = passwordProblem(req.body?.password)
