@@ -21,11 +21,23 @@ jobs:
         with:
           node-version: 20
 
+      - name: Require explicit production API URL (warn if unset)
+        env:
+          PRODUCTION_API_URL: ${{ vars.PRODUCTION_API_URL }}
+        run: |
+          if [ -z "$PRODUCTION_API_URL" ]; then
+            echo "::warning::Repository variable PRODUCTION_API_URL is not set. The APK will build but cannot reach the API (the WebView origin is https://localhost). Set it to the production HTTPS origin."
+          else
+            echo "API base for this build: $PRODUCTION_API_URL"
+          fi
+
       - name: Prepare web build directory
+        env:
+          VITE_API_BASE: ${{ vars.PRODUCTION_API_URL }}
         run: |
           if [ -f "package.json" ]; then
             npm install
-            npm run build || true
+            npm run build
           fi
 
           mkdir -p web_build
@@ -41,11 +53,11 @@ jobs:
             [ -d "src" ] && cp -r src web_build/ 2>/dev/null || true
           fi
 
-      - name: Setup Java 17
+      - name: Setup Java 21 (Capacitor 9 compiles against Java 21)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Initialize Capacitor and Android project
         run: |

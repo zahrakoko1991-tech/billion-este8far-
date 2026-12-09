@@ -28,6 +28,7 @@ Verification & data safety:
 
 ```bash
 npm run verify         # 22 end-to-end API checks (server must be running)
+npm run test:config    # API base rules + CORS allowlist
 npm run test:sync      # sync recovery: outages, lost acks, resets, reloads, exactly-once
                        # (spawns its own server + temp DB; touches no real data)
 npm run backup         # consistent snapshot → backups/*.db (safe while running)
@@ -140,26 +141,17 @@ idempotent, so retries never double-count.
 
 ## Deploying to production
 
-> **Platform status:** this repository does not define a production hosting
-> platform. There is no Dockerfile, `fly.toml`, `render.yaml`, or similar, and
-> no deploy workflow. Until one is chosen, production = whichever host runs
-> `npm start` against the live `data/` directory. Record that host here.
+Full procedure: **[docs/PRODUCTION_RUNBOOK.md](docs/PRODUCTION_RUNBOOK.md)**
+(backup, deploy, post-deploy checks, device reconciliation, recovery).
 
-Procedure (applies to any host):
+> This repository does not define a production hosting platform. Record the
+> host in the runbook's "Host facts" table before deploying.
 
-1. **Back up first.** `npm run backup` → confirm `backups/*.db` passed
-   `integrity_check`. Copy it off the host.
-2. **Deploy the code** (both halves together): `npm ci && npm run build`.
-3. **Migrate** (idempotent; no pending migrations in this release):
-   `npm run migrate`.
-4. **Restart gracefully**: send `SIGTERM` to the old process, then start with
-   `npm start`. The server closes the DB cleanly; devices keep their queues.
-5. **Verify**: `curl -i https://<host>/api/health` → `200 {"ok":true,"db":"ok"}`.
-   Then open the app and confirm the header shows *synced* or *pending*, not
-   *failed*. Queued contributions on devices are unaffected by the deploy.
+Configuration: `PORT`, `DATA_DIR`, `DB_FILE`, `ALLOWED_ORIGINS` (server, runtime)
+and `VITE_API_BASE` (build time; `https://` origin only, never a sandbox host).
+See the runbook §1.
 
-Rollback: stop the new process, restore the previous build, start. The schema
-is unchanged, so no database rollback is needed.
+Read-only production check: `npm run prod:check -- --url https://<host>`.
 
 ## Design system
 

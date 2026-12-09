@@ -24,6 +24,30 @@ const app = express()
 app.disable('x-powered-by')
 app.use(express.json({ limit: '256kb' }))
 
+// ── CORS allowlist (native app / separate API origin) ────────
+// Empty by default: same-origin only. Set ALLOWED_ORIGINS to exact origins,
+// comma-separated, e.g. "https://localhost" for the Android WebView.
+// No wildcards. Unlisted origins receive no CORS headers.
+const ALLOWED_ORIGINS = new Set(
+  String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+)
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin
+  const allowed = Boolean(origin && ALLOWED_ORIGINS.has(origin))
+  if (allowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'content-type')
+    res.setHeader('Access-Control-Max-Age', '600')
+    res.setHeader('Vary', 'Origin')
+  }
+  if (req.method === 'OPTIONS') return res.status(allowed ? 204 : 403).end()
+  next()
+})
+
 // ── boot: migrate, then open ──────────────────────────────────
 const db = getDb()
 const migrationResult = runMigrations(db, MIGRATIONS_DIR)

@@ -62,6 +62,9 @@ jobs:
       - name: Sync recovery test (outages, lost acks, reloads, exactly-once)
         run: npm run test:sync
 
+      - name: Configuration test (API base rules, CORS allowlist)
+        run: npm run test:config
+
       - name: Stop server
         if: always()
         run: |

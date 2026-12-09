@@ -1,7 +1,15 @@
-// Thin typed-by-convention API client. Same-origin only (no CORS knobs).
-// Errors carry `.status` so the sync layer can distinguish retryable
-// (network / timeout / 408 / 429 / 5xx) from permanent (4xx validation)
-// failures. A request that never gets an answer has no `.status`.
+// Thin typed-by-convention API client. Errors carry `.status` so the sync
+// layer can distinguish retryable (network / timeout / 408 / 429 / 5xx) from
+// permanent (4xx validation) failures. A request that never gets an answer
+// has no `.status`.
+//
+// The base URL is explicit: VITE_API_BASE at build time (see apiBase.js).
+// Empty means same-origin.
+import { resolveApiBase } from './apiBase.js'
+
+export const API_BASE = resolveApiBase(
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE) || ''
+)
 
 // Tunable so tests can exercise timeouts quickly; production keeps 15 s.
 export const apiConfig = { timeoutMs: 15_000 }
@@ -13,7 +21,7 @@ async function request(path, opts = {}) {
   const timer = setTimeout(() => controller.abort(), apiConfig.timeoutMs)
   let res
   try {
-    res = await fetch(path, {
+    res = await fetch(API_BASE + path, {
       ...opts,
       signal: controller.signal,
       headers: opts.body ? { 'content-type': 'application/json' } : undefined
@@ -81,5 +89,5 @@ export const api = {
       body: '{}'
     }),
 
-  exportUrl: (userId) => `/api/export?userId=${encodeURIComponent(userId)}`
+  exportUrl: (userId) => `${API_BASE}/api/export?userId=${encodeURIComponent(userId)}`
 }
