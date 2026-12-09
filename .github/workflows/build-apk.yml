@@ -62,8 +62,8 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
-          npm run validate:pwa
           npm run build
+          npm run validate:pwa
 
       - name: Setup Java 21 (Capacitor 9 compiles against Java 21)
         uses: actions/setup-java@v4

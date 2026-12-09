@@ -83,8 +83,8 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
-          npm run validate:pwa
           npm run build
+          npm run validate:pwa
 
       - name: Generate Android project and apply brand kit
         run: |
