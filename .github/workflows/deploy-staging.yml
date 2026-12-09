@@ -35,6 +35,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      STAGING_BOOTSTRAP_SECRET: ${{ secrets.STAGING_BOOTSTRAP_SECRET }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -80,6 +81,18 @@ jobs:
             exit 1
           fi
           echo "origin=$ORIGIN" >> "$GITHUB_OUTPUT"
+
+      - name: Set staging-only bootstrap secret (optional, staging only)
+        # Enables the staging grant-admin hook used by the browser and competition checks.
+        # Without the GitHub secret the hook stays disabled (404). Value goes via stdin only.
+        working-directory: cloudflare
+        run: |
+          set -euo pipefail
+          if [ -z "${STAGING_BOOTSTRAP_SECRET:-}" ]; then
+            echo "::notice::STAGING_BOOTSTRAP_SECRET not set; staging grant-admin hook stays disabled."
+            exit 0
+          fi
+          printf '%s' "$STAGING_BOOTSTRAP_SECRET" | npx wrangler secret put STAGING_BOOTSTRAP_SECRET --name billion-este8far-staging
 
       - name: Smoke test the deployed API
         env:

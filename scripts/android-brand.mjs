@@ -43,6 +43,11 @@ function must(file) {
 // 1. Resources
 if (!fs.existsSync(DEST_RES)) throw new Error(`No Android resources at ${DEST_RES}`)
 copyTree(SRC_RES, DEST_RES)
+// Capacitor's template ships values/ic_launcher_background.xml, which defines the
+// same colour as our colors.xml. Gradle fails with "Duplicate resources", so the
+// template copy is removed and colors.xml is the only definition.
+const templateBg = path.join(DEST_RES, 'values', 'ic_launcher_background.xml')
+if (fs.existsSync(templateBg)) fs.rmSync(templateBg)
 fs.rmSync(path.join(DEST_RES, 'drawable-v24', 'ic_launcher_foreground.xml'), { force: true })
 console.log('[brand] resources applied')
 

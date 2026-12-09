@@ -6,7 +6,9 @@
 // synchronous SQL. Static PWA files are served by the platform's assets binding
 // (see wrangler.toml run_worker_first = ["/api/*"]).
 import { DurableObject } from 'cloudflare:workers'
-import { attachStorage } from '../shim/db-do.js'
+import { attachStorage, getDb, tx } from '../shim/db-do.js'
+import { timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { Res } from '../shim/express.js'
 
 const MAX_BODY_BYTES = 256 * 1024
@@ -28,6 +30,7 @@ export class BillionState extends DurableObject {
   async fetch(request) {
     await this.ready
     const url = new URL(request.url)
+    if (url.pathname === STAGING_GRANT_PATH) return this.stagingGrantAdmin(request)
     let rawBody = null
     let tooLarge = false
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
@@ -61,6 +64,45 @@ export class BillionState extends DurableObject {
     const res = await runApp(this.app, req)
     return buildResponse(res)
   }
+}
+
+// Staging-only operator hook: grants the admin flag to an existing account,
+// exactly like scripts/make-admin.mjs (same audit row). Disabled unless the
+// deployment is ENVIRONMENT=staging AND STAGING_BOOTSTRAP_SECRET (>= 32 chars)
+// is set as a Worker secret. The secret travels only in a header and is never
+// logged. Production never sets these values.
+const STAGING_GRANT_PATH = '/api/staging/grant-admin'
+
+BillionState.prototype.stagingGrantAdmin = function (request) {
+  const json = (status, body) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const env = this.env || {}
+  if (env.ENVIRONMENT !== 'staging' || typeof env.STAGING_BOOTSTRAP_SECRET !== 'string' || env.STAGING_BOOTSTRAP_SECRET.length < 32) {
+    return json(404, { error: 'Not found' })
+  }
+  if (request.method !== 'POST') return json(405, { error: 'Method not allowed' })
+  const given = request.headers.get('x-bootstrap-secret') || ''
+  const a = new TextEncoder().encode(given)
+  const b = new TextEncoder().encode(env.STAGING_BOOTSTRAP_SECRET)
+  const ok = a.length === b.length && timingSafeEqual(a, b)
+  if (!ok) return json(403, { error: 'Forbidden' })
+  return request.text().then((raw) => {
+    let email = ''
+    try { email = String(JSON.parse(raw).email || '').trim().toLowerCase() } catch { /* handled below */ }
+    if (!email) return json(400, { error: 'email required' })
+    const db = getDb()
+    const acc = db.prepare('SELECT id FROM accounts WHERE email = ?').get(email)
+    if (!acc) return json(404, { error: 'no account with that email' })
+    const now = Date.now()
+    tx(() => {
+      db.prepare('UPDATE accounts SET is_admin = 1, updated_at = ? WHERE id = ?').run(now, acc.id)
+      db.prepare(
+        `INSERT INTO audit_log (id, created_at, actor_id, action, group_id, target_id, detail)
+         VALUES (?, ?, NULL, 'admin.grant', NULL, NULL, ?)`
+      ).run(randomUUID(), now, JSON.stringify({ account: acc.id, via: 'staging-bootstrap' }))
+    })
+    return json(200, { ok: true, account: acc.id })
+  })
 }
 
 // The app is synchronous once the body is read, so the response is complete

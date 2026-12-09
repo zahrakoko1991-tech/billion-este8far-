@@ -109,6 +109,22 @@ const bg = read(path.join(res, 'values/colors.xml')) || ''
 ok('adaptive icon background = obsidian', bg.includes('<color name="ic_launcher_background">#070709</color>'))
 ok('splash drawable present (obsidian)', fs.existsSync(path.join(res, 'drawable', 'splash.png')))
 
+// ── Resource merge (Gradle fails on any name defined twice across values/*.xml) ──
+{
+  const valuesDir = path.join(res, 'values')
+  const seen = new Map()
+  const dupes = []
+  for (const f of fs.existsSync(valuesDir) ? fs.readdirSync(valuesDir).filter((n) => n.endsWith('.xml')) : []) {
+    const body = read(path.join(valuesDir, f)) || ''
+    for (const m of body.matchAll(/<(color|string|dimen|integer|bool|style|drawable)\s+name="([^"]+)"/g)) {
+      const key = `${m[1]}:${m[2]}`
+      if (seen.has(key)) dupes.push(`${key} in ${seen.get(key)} and ${f}`)
+      else seen.set(key, f)
+    }
+  }
+  ok('no duplicate resource names across values/*.xml', dupes.length === 0, dupes.join('; '))
+}
+
 // ── Web assets pipeline ────────────────────────────────────────
 ok('root PWA built to dist/ (run npm run build first)', fs.existsSync(path.join(ROOT, 'dist', 'index.html')))
 const pkg = JSON.parse(read(path.join(ROOT, 'package.json')) || '{}')

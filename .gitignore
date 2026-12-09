@@ -55,3 +55,7 @@ cloudflare/.wrangler/
 
 # Generated in CI by `npx cap add android` + scripts/android-brand.mjs (never committed)
 /android/
+
+# Local Worker secrets (never commit)
+.dev.vars
+cloudflare/.dev.vars
