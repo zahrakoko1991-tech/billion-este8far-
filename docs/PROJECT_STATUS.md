@@ -10,9 +10,9 @@ verified until that check has run.
 | Phase | Scope | Status | Production verified |
 |---|---|---|---|
 | 1 | Full audit and prioritized plan | Done (this document) | n/a |
-| 2 | Protect existing contributions; backup and restore | Backup/restore done and tested (`npm run test:backup`, 54/54). Account-based device recovery not started. | No |
-| 3 | Backend hardening and sync | Partly done (see below). Production 502 not reproduced or resolved. | No |
-| 4 | Real production hosting | **Blocked: owner decision and account** | No |
+| 2 | Protect existing contributions; backup and restore | Backup/restore done and tested (`npm run test:backup`, 66/66), including immediate sync after restore (section G). Account-based device recovery not started. | No |
+| 3 | Backend hardening and sync | Partly done: rate limiter has expiry pruning and a 50,000-entry cap, with dedicated tests (`test:ratelimit`, 21/21). Production 502 not reproduced or resolved. | No |
+| 4 | Real production hosting | **Free-host evaluation done (`docs/HOSTING_EVALUATION.md`). No free host meets every requirement without a card. Recommended route: Cloudflare Workers + D1, which needs a backend rewrite. Owner decision needed.** | No |
 | 5 | Android release management | **Blocked: owner must create and hold the release keystore** | No |
 | 6 | Premium design | Not started | n/a |
 | 7 | User accounts, communities, invite codes | Not started (large; needs product decisions) | No |
@@ -22,21 +22,25 @@ verified until that check has run.
 | 11 | Administrator dashboard | Not started | No |
 | 12 | Notifications and growth | Not started | No |
 | 13 | Full test suite | Existing suites pass (see below). New suites for phases 7–12 do not exist yet. | No |
-| 14 | GitHub and release management | Partly done (PR #3 CI green; PR #2 not reconciled) | n/a |
+| 14 | GitHub and release management | Partly done. PR #3 open and unmerged, contains `0d92e93`, CI green. PR #2 open and unmerged, overlaps PR #3 (see `docs/CI_RECONCILIATION.md` §5). | n/a |
 | 15 | Final production launch | **Not ready. Do not announce.** | No |
 
 ## Current test results (local, on this branch)
 
 | Suite | Command | Result |
 |---|---|---|
-| Backup and restore | `npm run test:backup` | 54 passed, 0 failed |
+| Backup and restore (incl. restore→sync) | `npm run test:backup` | 66 passed, 0 failed |
+| Rate limiter (expiry, sweep, 50,000 cap) | `npm run test:ratelimit` | 21 passed, 0 failed |
 | Configuration and CORS | `npm run test:config` | 16 passed, 0 failed |
 | Sync recovery (fault injection, exactly-once) | `npm run test:sync` | 26 passed, 0 failed |
 | API smoke test | `npm run verify` | 22 passed, 0 failed |
 | Production build | `npm run build` | Passes |
 
-The rate-limit change in `server/index.js` (time pruning and a 50,000-entry cap) is covered
-only by the API smoke test, which passes. It has no dedicated unit test yet.
+Every suite above was rerun after the rate-limiter refactor (`server/lib/rateLimit.js`). The
+rate-limit suite was checked with a mutant (eviction disabled): it fails 4 checks, so it catches
+regressions. The backup suite was checked with an overwrite-on-restore mutant earlier.
+
+CI (`.github/workflows/ci.yml`) now runs `test:ratelimit` and `test:backup` as well.
 
 ## Phase 1 findings, prioritized
 
@@ -92,12 +96,16 @@ This design needs owner decisions (see below) before any code is written.
 
 ## Owner decisions required (blocking)
 
-1. **Production hosting.** Free hosting does not meet the requirements:
-   - Render's free web services have an ephemeral disk, so a SQLite database is lost on
-     every restart or redeploy, and they spin down after 15 minutes idle. Render says they
-     are not for production. Its paid plans add a persistent disk.
-   - **Decision:** approve a paid host with a persistent disk (or a database service with
-     backups), and the monthly cost. Nothing will be created or charged until you approve it.
+1. **Production hosting (free only, per owner).** Full comparison in `docs/HOSTING_EVALUATION.md`.
+   - No free option gives an always-on backend with durable storage and no card.
+     Render's free tier is ephemeral. Koyeb has closed its free tier. Oracle and Fly.io need a card.
+     Supabase pauses and has no free backups.
+   - Recommended: **Cloudflare Workers + D1** (no card on the free plan, durable, 7-day
+     point-in-time restore). This needs the Express server rewritten for Workers. Daily caps
+     (100k rows written per day) fail requests but delete nothing.
+   - Runner-up: Neon Postgres (persistent) plus a separate free API host, which is low-traffic only.
+   - **Decision needed:** (a) accept the Cloudflare rewrite, or (b) accept a card on file with $0
+     usage. Nothing is created or deployed until you decide. Confirm at signup that no card is required.
 2. **Release signing.** A release keystore must be created and kept by you. I cannot
    generate or hold a secret that gives the same key across builds. Store it as a GitHub
    secret and do not share it.
@@ -115,4 +123,7 @@ This design needs owner decisions (see below) before any code is written.
 2. Owner: create the release keystore and add it as a secret (decision 2).
 3. Owner: answer decisions 3–5.
 4. Engineering (no owner action needed): build the account API and device credentials
-   after decision 3; add authentication tests; add a dedicated rate-limit test.
+   after decision 3; add authentication tests.
+5. PR #2 and PR #3 must be reconciled before either merges (`docs/CI_RECONCILIATION.md` §5).
+   Both are open and unmerged. Neither is merged without your approval.
+6. No production deploy until persistence and restore are verified on the chosen host.

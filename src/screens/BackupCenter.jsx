@@ -34,7 +34,7 @@ const IDENTITY_TEXT = {
 }
 
 export default function BackupCenter() {
-  const { refreshQueue, pending } = useApp()
+  const { refreshQueue, pending, online, flush } = useApp()
   const fileRef = useRef(null)
 
   const [localSummary, setLocalSummary] = useState(null)
@@ -122,9 +122,17 @@ export default function BackupCenter() {
       const result = await restoreBackup(browserBackupAdapter, loaded.doc, {
         onProgress: (p) => setProgress(p)
       })
-      setRestoreOutcome({ ...result, localBeforeAmount: before.length })
+      setRestoreOutcome({ ...result, localBeforeAmount: before.length, syncStarted: false })
       await refreshQueue()
       await refreshLocal()
+      // Restored records are ordinary queue items. Send them now if we can;
+      // otherwise the engine's normal online/visibility triggers send them.
+      if (online && result.verified.missing === 0) {
+        setRestoreOutcome((o) => ({ ...o, syncStarted: true }))
+        await flush()
+        await refreshQueue()
+        await refreshLocal()
+      }
     } catch (err) {
       const p = err.partial
       setError(
@@ -300,6 +308,13 @@ export default function BackupCenter() {
             <p>
               Restore complete. Added {fmt(restoreOutcome.added)}; skipped {fmt(restoreOutcome.existing)} already
               present.
+            </p>
+            <p>
+              {restoreOutcome.syncStarted
+                ? 'Sync started now for the restored records.'
+                : online
+                  ? 'Restored records will sync automatically.'
+                  : 'Offline: restored records will sync when the connection returns.'}
             </p>
             <p>
               Verified on device: {fmt(restoreOutcome.verified.present)} present, {fmt(restoreOutcome.verified.missing)}{' '}

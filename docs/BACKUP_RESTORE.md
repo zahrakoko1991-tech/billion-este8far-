@@ -34,3 +34,19 @@ Export never changes local data.
 
 ## Tests
 `npm run test:backup` — 54 checks: export, verification and tampering, duplicate prevention, identity rules, interrupted recovery at every batch boundary, localStorage fallback, and a static guard. It uses the real queue code on fake-indexeddb.
+
+## Sync after restore
+
+After a successful restore the screen refreshes the queue and, if the device is online,
+starts a sync immediately (`flush`). Otherwise the sync engine's normal triggers send the
+restored records: when the connection returns, when the app regains focus, or on the next
+scheduled retry. A restore that fails part-way does not start a sync; the records already
+added wait in the queue and are sent by the normal triggers.
+
+Tested in `npm run test:backup`, section G, against the real sync engine and queue with a
+fake server that acknowledges batches the way the real server does:
+- restored records are sent once each, and leave the queue only after the acknowledgement;
+- records the server already holds are cleared as duplicates, and are not counted twice;
+- offline: nothing is sent, the records stay queued, and they sync exactly once when the
+  connection returns;
+- server failure (503): records are not removed; after recovery they are sent exactly once.

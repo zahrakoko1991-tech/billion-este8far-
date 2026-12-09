@@ -473,5 +473,119 @@ console.log('\nF. Static safety guard')
   check('backup.js never deletes or clears storage', !/\.delete\(|\.clear\(|removeItem|localStorage\.setItem\(|indexedDB/.test(bk))
 }
 
+// ── G. restore → sync (real engine, real queue, fake server) ──
+console.log('\nG. Restore then sync')
+
+import { createSyncEngine } from '../src/lib/syncEngine.js'
+
+/** A fake server that remembers ids (like the real server's ON CONFLICT). */
+function fakeServer({ seen = new Set(), failNext = 0 } = {}) {
+  const received = [] // every id sent, in order
+  let remaining = failNext
+  let online = true
+  return {
+    seen,
+    received,
+    setOnline: (v) => { online = v },
+    failNext: (n) => { remaining = n },
+    api: {
+      async increments(_userId, payload) {
+        if (!online) throw Object.assign(new Error('offline'), { status: undefined })
+        if (remaining > 0) {
+          remaining -= 1
+          throw Object.assign(new Error('Service unavailable'), { status: 503 })
+        }
+        let applied = 0
+        let duplicates = 0
+        for (const p of payload) {
+          received.push(p.id)
+          if (seen.has(p.id)) duplicates += 1
+          else {
+            seen.add(p.id)
+            applied += 1
+          }
+        }
+        return { applied, duplicates, daily: 0, lifetime: 0 }
+      }
+    }
+  }
+}
+
+function makeEngine(server, online = () => true) {
+  return createSyncEngine({
+    userId: 'ri-sourcedevice01',
+    queue: { all: queue.qAll, flushable: queue.qFlushable, remove: queue.qRemove, update: queue.qUpdate, sums: queue.qSums },
+    api: server.api,
+    isOnline: online,
+    maxAttempts: 5,
+    random: () => 0.5,
+    setTimer: () => 0,
+    clearTimer: () => {}
+  })
+}
+
+{
+  // G1. Restored records are sent exactly once and leave the queue only after the ack.
+  await resetIDB()
+  storage.clear()
+  storage.setItem(USER_ID_KEY, 'ri-sourcedevice01')
+  await restoreBackup(createBackupAdapter({ storage }), good.doc)
+  const server = fakeServer()
+  const engine = makeEngine(server)
+  await engine.flush({ force: true })
+  const left = (await queue.qAll()).length
+  check('restored records are sent by the engine', server.received.length === 50, `sent=${server.received.length}`)
+  check('each restored record is sent exactly once', new Set(server.received).size === 50 && server.received.length === 50)
+  check('queue is empty after the server acknowledges', left === 0, `left=${left}`)
+  check('server holds the restored records', server.seen.size === 50)
+  engine.dispose()
+}
+{
+  // G2. Records the server already holds are acknowledged as duplicates and cleared
+  //     without being counted twice.
+  await resetIDB()
+  storage.clear()
+  storage.setItem(USER_ID_KEY, 'ri-sourcedevice01')
+  await restoreBackup(createBackupAdapter({ storage }), good.doc)
+  const server = fakeServer({ seen: new Set(good.doc.records.map((r) => r.id)) })
+  const engine = makeEngine(server)
+  await engine.flush({ force: true })
+  check('already-synced restored records are cleared as duplicates', (await queue.qAll()).length === 0)
+  check('no record is counted twice on the server', server.seen.size === 50 && server.received.length === 50)
+  engine.dispose()
+}
+{
+  // G3. Offline: restored records wait in the queue, and sync when the connection returns.
+  await resetIDB()
+  storage.clear()
+  storage.setItem(USER_ID_KEY, 'ri-sourcedevice01')
+  await restoreBackup(createBackupAdapter({ storage }), good.doc)
+  const server = fakeServer()
+  let online = false
+  const engine = makeEngine(server, () => online)
+  await engine.flush({ force: true })
+  check('offline: nothing is sent', server.received.length === 0)
+  check('offline: restored records stay queued', (await queue.qAll()).length === 50)
+  online = true
+  await engine.flush({ force: true })
+  check('back online: restored records sync exactly once', server.received.length === 50 && new Set(server.received).size === 50)
+  check('back online: queue drains', (await queue.qAll()).length === 0)
+  engine.dispose()
+}
+{
+  // G4. Server failure: records stay queued; after recovery they are sent once.
+  await resetIDB()
+  storage.clear()
+  storage.setItem(USER_ID_KEY, 'ri-sourcedevice01')
+  await restoreBackup(createBackupAdapter({ storage }), good.doc)
+  const server = fakeServer({ failNext: 1 })
+  const engine = makeEngine(server)
+  await engine.flush({ force: true })
+  check('server 503: records are not removed', (await queue.qAll()).length === 50)
+  await engine.flush({ force: true })
+  check('after recovery: each record sent exactly once', (await queue.qAll()).length === 0 && server.seen.size === 50 && new Set(server.received).size === server.received.length)
+  engine.dispose()
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

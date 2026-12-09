@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import express from 'express'
 import { getDb, tx, ROOT, MIGRATIONS_DIR } from './db.js'
 import { runMigrations } from './lib/migrate.js'
+import { createRateLimiter } from './lib/rateLimit.js'
 import {
   userStats,
   communityStats,
@@ -79,32 +80,11 @@ function clampInt(v, min, max, fallback) {
   return Math.min(max, Math.max(min, n))
 }
 
-// ── simple per-user rate limit (items / minute) ───────────────
-const rateBuckets = new Map()
-const RATE_WINDOW_MS = 60_000
-const RATE_MAX_BUCKETS = 50_000 // hard memory bound
-// Drop expired windows; if still over the cap, drop the oldest. Dropping a
-// window only resets that user's count (more permissive, never blocking).
-function pruneRateBuckets(now = Date.now()) {
-  for (const [k, b] of rateBuckets) if (now - b.start > RATE_WINDOW_MS) rateBuckets.delete(k)
-  let excess = rateBuckets.size - RATE_MAX_BUCKETS
-  for (const k of rateBuckets.keys()) {
-    if (excess-- <= 0) break
-    rateBuckets.delete(k)
-  }
-}
-setInterval(() => pruneRateBuckets(), RATE_WINDOW_MS).unref()
+// ── per-user rate limit (items / minute), memory-bounded ─────
+const limiter = createRateLimiter({ windowMs: 60_000, max: 3000, maxBuckets: 50_000 })
+setInterval(() => limiter.sweep(), 60_000).unref()
 function rateLimit(userId, n) {
-  const now = Date.now()
-  if (!rateBuckets.has(userId) && rateBuckets.size >= RATE_MAX_BUCKETS) pruneRateBuckets(now)
-  const b = rateBuckets.get(userId) || { start: now, count: 0 }
-  if (now - b.start > RATE_WINDOW_MS) {
-    b.start = now
-    b.count = 0
-  }
-  b.count += n
-  rateBuckets.set(userId, b)
-  return b.count <= 3000
+  return limiter.hit(userId, n)
 }
 
 // ── helpers ───────────────────────────────────────────────────

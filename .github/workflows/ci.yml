@@ -65,6 +65,12 @@ jobs:
       - name: Configuration test (API base rules, CORS allowlist)
         run: npm run test:config
 
+      - name: Rate limiter test (expiry, sweeping, 50,000-entry cap)
+        run: npm run test:ratelimit
+
+      - name: Backup and restore test (export, verify, duplicates, interruption, sync)
+        run: npm run test:backup
+
       - name: Stop server
         if: always()
         run: |

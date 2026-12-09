@@ -67,3 +67,47 @@ The PR #2 numbers were measured in a scratch export of its branch on this machin
 2. Rebase PR #2 onto `main`. Apply §2 when resolving `ci.yml`. Keep every row marked **keep** or **add**.
 3. Re-run the reconciled `ci.yml` on the rebased PR #2 and confirm every required gate in §1 still runs and passes.
 4. Close whichever duplicate is superseded, after the other is green.
+
+## 5. Current state (reviewed 2026-12-09, no merge performed)
+
+| Branch | Head | Workflows | Result |
+|---|---|---|---|
+| PR #3 `arena/253479e5-billion-este8far` | `0d92e93` (+ this update) | `ci.yml`, `build-apk.yml` | CI success on `0d92e93` ("API verification · sync recovery · production build") |
+| PR #2 `arena/78eb25f7-billion-este8far` | `67f7e8e` | `ci.yml`, `health-check.yml`, `release.yml` (no `build-apk.yml`) | On `67f7e8e`: `pull_request` run and `push` run both succeeded; manual dispatch run `48164655623` has `test` and `android` jobs passing and `production-health` and `signed-release` failing (expected: sandbox URL unreachable; signing secrets absent) |
+
+Gate matrix (what each branch's CI actually runs):
+
+| Gate | PR #2 `ci.yml` | PR #3 `ci.yml` | Note |
+|---|---|---|---|
+| migrations | yes | yes | |
+| unit tests (`test:unit`) | yes | no | PR #2 only |
+| queue tests (`test:queue`) | yes | no | PR #2 only |
+| production build | yes | yes | |
+| PWA validation (`validate:pwa`) | yes | no | PR #2 only |
+| Android config validation (`validate:android`) | yes | no | PR #2 only |
+| API verification (`verify`) | yes (27 on PR #2) | yes (22) | Different check counts; each branch's own suite |
+| counter stress (`test:stress`) | yes | no | PR #2 only |
+| sync recovery (`test:sync`) | no | yes | PR #3 only |
+| config / CORS (`test:config`) | no | yes | PR #3 only |
+| rate limiter (`test:ratelimit`) | no | yes (new) | This update |
+| backup & restore (`test:backup`) | no | yes (new) | This update |
+| debug APK build in CI | yes (`android` job) | no (`build-apk.yml` on push to `main` instead) | Duplicate APK builds if both are kept |
+| production HTTPS health (manual) | yes, hardcoded sandbox URL | no | `health-check.yml` duplicates it on PR #2 |
+| signed release (manual) | yes (calls `release.yml`) | no | PR #2 only |
+
+Overlaps and conflicts to resolve when PR #2 is rebased (not done here, by design):
+1. **Same path, different content:** both branches add `.github/workflows/ci.yml`. A merge
+   conflict is certain. The union must keep every row marked "PR #2 only" above.
+2. **Two APK builds:** PR #2's `android` job and `build-apk.yml` on `main` both build a debug
+   APK. Keep one; the decision is the owner's (see the APK note in `PROJECT_STATUS.md`).
+3. **Two manual health checks:** PR #2's `production-health` job and `health-check.yml` both
+   check an HTTPS URL. Both default to the sandbox URL and must read the production URL
+   from `vars.PRODUCTION_API_URL` instead.
+4. **Double runs:** PR #2's `ci.yml` triggers on `push` to `branches: ['**']` as well as on
+   `pull_request`, so each pull request runs CI twice (confirmed: runs `48164633509` and
+   `48164619644` on `67f7e8e`). Limit `push` to `main`.
+5. **Two CORS implementations:** PR #2 documents a CORS allowlist; PR #3 implements
+   `ALLOWED_ORIGINS`. Keep one.
+
+Not done: no workflow was merged, and PR #2 was not changed. The union needs the owner to
+approve the PR #2 rebase.
