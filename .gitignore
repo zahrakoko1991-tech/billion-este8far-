@@ -25,3 +25,37 @@ npm-debug.log*
 .env
 .env.*
 !.env.example
+
+# release-kit working output (CI-built, never committed)
+dist-kit/
+royal-istighfar-release-kit.zip
+
+# android build outputs & generated web assets
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/captures/
+android/app/src/main/assets/.capacitor*
+
+# signing material — NEVER commit
+android/keystore.jks
+android/keystore.properties
+*.jks
+*.keystore
+
+# Cloudflare build outputs (generated)
+cloudflare/build/
+cloudflare/dist/
+cloudflare/.wrangler/
+
+# Generated in CI by `npx cap add android` + scripts/android-brand.mjs (never committed)
+/android/
+
+# Local Worker secrets (never commit)
+.dev.vars
+cloudflare/.dev.vars

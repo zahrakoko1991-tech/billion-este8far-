@@ -1,20 +1,18 @@
-/* ROYAL ISTIGHFAR — service worker
+/* BILLION ESTE8FAR — service worker
  *
  * Strategy:
  *  - App shell (html/js/css/fonts/icon): precache on install, cache-first
  *    with background refresh (stale-while-revalidate) → instant offline start.
  *  - Navigation requests: network-first with cached index.html fallback →
  *    always loads the newest shell when online, works fully offline.
- *  - API GETs: network-first with cache fallback, but NEVER cached on
- *    mutation verbs, so a stale total can never overwrite a fresh one.
- *    Offline API reads are flagged by the client via navigator.onLine.
- *  - POST /api/increments is never cached — the client's IndexedDB queue
- *    owns durability; the service worker only handles read availability.
+ *  - API requests are never persisted in Cache API: authenticated reads may
+ *    contain account-specific data and must not survive logout/account switch.
+ *    Offline state and pending writes are owned by app memory/IndexedDB.
  */
 
-const VERSION = 'royal-istighfar-v1'
+const VERSION = 'billion-este8far-v2'
 const SHELL_CACHE = `${VERSION}-shell`
-const API_CACHE = `${VERSION}-api`
+const APP_CACHE_PREFIXES = ['royal-istighfar-', 'billion-este8far-']
 
 const SHELL_ASSETS = [
   '/',
@@ -39,7 +37,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('royal-istighfar-') && ![SHELL_CACHE, API_CACHE].includes(k))
+            .filter((k) => APP_CACHE_PREFIXES.some((prefix) => k.startsWith(prefix)) && k !== SHELL_CACHE)
             .map((k) => caches.delete(k))
         )
       )
@@ -68,21 +66,10 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // API reads: network-first, fallback to cache when offline.
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone()
-            caches.open(API_CACHE).then((c) => c.put(request, copy)).catch(() => {})
-          }
-          return res
-        })
-        .catch(() => caches.match(request))
-    )
-    return
-  }
+  // Account-scoped API responses are private. Let the browser send them
+  // directly to the network; never put them in Cache API across sign-outs.
+  // IndexedDB owns offline contributions, and callers handle offline reads.
+  if (url.pathname.startsWith('/api/')) return
 
   // Static assets: cache-first, refresh in background.
   event.respondWith(

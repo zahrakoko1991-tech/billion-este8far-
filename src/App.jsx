@@ -8,6 +8,11 @@ import Community from './screens/Community'
 import Achievements from './screens/Achievements'
 import Groups from './screens/Groups'
 import Profile from './screens/Profile'
+import BackupCenter from './screens/BackupCenter'
+import Account from './screens/Account'
+import Competitions from './screens/Competitions'
+import Notifications from './screens/Notifications'
+import Admin from './screens/Admin'
 
 const ROUTES = {
   '/': Home,
@@ -15,7 +20,12 @@ const ROUTES = {
   '/community': Community,
   '/achievements': Achievements,
   '/groups': Groups,
-  '/profile': Profile
+  '/profile': Profile,
+  '/backup': BackupCenter,
+  '/account': Account,
+  '/competitions': Competitions,
+  '/notifications': Notifications,
+  '/admin': Admin
 }
 
 function parseHash() {
@@ -24,7 +34,7 @@ function parseHash() {
 }
 
 export default function App() {
-  const { ready, loadError, bootstrap, syncError, online, pending } = useApp()
+  const { ready, loadError, bootstrap, syncState, online, pending, retryParked } = useApp()
   const [route, setRoute] = useState(parseHash)
 
   useEffect(() => {
@@ -41,7 +51,7 @@ export default function App() {
         <div className="boot-crest" aria-hidden="true">
           <img src="/icon.svg" alt="" width="88" height="88" />
         </div>
-        <p className="boot-word">ROYAL ISTIGHFAR</p>
+        <p className="boot-word">BILLION ESTE8FAR</p>
         <div className="boot-rule" aria-hidden="true" />
       </div>
     )
@@ -60,10 +70,20 @@ export default function App() {
           )}
         </div>
       )}
-      {online && syncError && (
+      {online && syncState.status === 'failed' && syncState.parked > 0 && (
+        <div className="net-banner net-banner--warn" role="alert">
+          <span className="net-dot" aria-hidden="true" />
+          {syncState.parked} contribution{syncState.parked === 1 ? '' : 's'} need attention — kept safely on this device.{' '}
+          <button className="link-btn" onClick={() => retryParked()}>
+            Retry them
+          </button>
+        </div>
+      )}
+      {online && syncState.status === 'failed' && syncState.lastError && (
         <div className="net-banner net-banner--warn" role="status">
           <span className="net-dot" aria-hidden="true" />
-          Sync issue: {syncError} — will retry automatically
+          Sync failed: {syncState.lastError}. Your {pending.count} pending contribution
+          {pending.count === 1 ? ' is' : 's are'} safe — retrying automatically (attempt {syncState.attempt}).
         </div>
       )}
       {loadError && (
