@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../lib/api'
-import { qEnqueue, qAll, qRemove, qUpdate, qFlushable, qSums } from '../lib/syncQueue'
+import { api, setAuthToken, onAuthLost } from '../lib/api'
+import { qEnqueue, qAll, qRemove, qUpdate, qFlushableFor, qSumsFor } from '../lib/syncQueue'
+import { createSyncEngine, SYNC_STATUS } from '../lib/syncEngine'
 
 const AppContext = createContext(null)
 
@@ -16,9 +17,8 @@ export const DEFAULT_PREFS = {
 }
 
 const USER_KEY = 'ri_user_id'
-const FLUSH_DEBOUNCE_MS = 400
-const FLUSH_INTERVAL_MS = 10_000
-const MAX_ATTEMPTS = 5
+const SESSION_KEY = 'bi_session'
+const SAFETY_TICK_MS = 10_000 // backstop only; the engine enforces backoff
 
 /** Stable device-local identity. Generated once, persisted forever —
  *  changing it would orphan the user's counts, so it's never rotated. */
@@ -34,8 +34,50 @@ function getOrCreateUserId() {
   }
 }
 
+/** Saved sign-in, or null. An expired or malformed session is discarded here. */
+function loadSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const sess = JSON.parse(raw)
+    if (!sess?.token || !sess?.userId || !(sess.expiresAt > Date.now())) {
+      localStorage.removeItem(SESSION_KEY)
+      return null
+    }
+    return sess
+  } catch {
+    return null
+  }
+}
+function saveSession(sess) {
+  try {
+    if (sess) localStorage.setItem(SESSION_KEY, JSON.stringify(sess))
+    else localStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* storage unavailable: the session lasts for this page only */
+  }
+}
+
+const EMPTY_SYNC = {
+  status: SYNC_STATUS.PENDING,
+  pending: 0,
+  parked: 0,
+  lastError: null,
+  lastSyncAt: null,
+  nextRetryAt: null,
+  attempt: 0,
+  syncedTotal: 0,
+  busy: false
+}
+
 export function AppProvider({ children }) {
-  const [userId] = useState(getOrCreateUserId)
+  // Device identity: always present, used when nobody is signed in.
+  const [deviceId] = useState(getOrCreateUserId)
+  // Account session: when present, the account's user id is the active one.
+  const [session, setSession] = useState(loadSession)
+  const userId = session?.userId ?? deviceId
+  // Set during render so the first request after sign-in already carries it.
+  setAuthToken(session?.token ?? null)
   const [ready, setReady] = useState(false)
   const [loadError, setLoadError] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -51,120 +93,75 @@ export function AppProvider({ children }) {
   const [groups, setGroups] = useState([])
   const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true)
   const [pending, setPending] = useState({ daily: 0, lifetime: 0, count: 0, parked: 0 })
-  const [lastSync, setLastSync] = useState(null)
-  const [syncing, setSyncing] = useState(false)
-  const [syncError, setSyncError] = useState(null)
+  const [syncState, setSyncState] = useState(EMPTY_SYNC)
+  const [actionError, setActionError] = useState(null)
 
-  const flushTimer = useRef(null)
-  const flushing = useRef(false)
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
 
-  // ── pending recompute (source of truth = the queue itself) ──
-  const recomputePending = useCallback(async () => {
-    try {
-      setPending(await qSums())
-    } catch {
-      /* queue unreadable — keep last known state */
-    }
+  // ── sync engine (single instance per identity) ─────────────
+  const engine = useMemo(
+    () =>
+      createSyncEngine({
+        userId,
+        queue: { all: qAll, flushable: () => qFlushableFor(userId), remove: qRemove, update: qUpdate, sums: () => qSumsFor(userId) },
+        api,
+        isOnline: () => (typeof navigator !== 'undefined' ? navigator.onLine : true),
+        canSync: () => Boolean(session?.token),
+        onChange: (s) => {
+          setPending({
+            daily: s.queued.daily,
+            lifetime: s.queued.lifetime,
+            count: s.queued.count,
+            parked: s.queued.parked
+          })
+          if (s.server) {
+            setStats((prev) => ({ ...prev, daily: s.server.daily, lifetime: s.server.lifetime }))
+          }
+          if (s.syncedTotal && s.lastError === null) setActionError(null)
+          setSyncState({
+            status: s.status,
+            pending: s.pending,
+            parked: s.parked,
+            lastError: s.lastError,
+            lastSyncAt: s.lastSyncAt,
+            nextRetryAt: s.nextRetryAt,
+            attempt: s.attempt,
+            syncedTotal: s.syncedTotal,
+            busy: s.busy
+          })
+        }
+      }),
+    [userId, Boolean(session?.token)]
+  )
+
+  // The server refused the session (expired, or revoked on another device).
+  useEffect(() => {
+    onAuthLost(() => {
+      saveSession(null)
+      setSession(null)
+    })
+    return () => onAuthLost(null)
   }, [])
 
-  // ── flush: push queued taps with idempotent batch POST ──────
-  const flush = useCallback(async () => {
-    if (flushing.current) return
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return
-    flushing.current = true
-    setSyncing(true)
-    try {
-      const items = await qFlushable()
-      if (items.length === 0) {
-        setSyncError(null)
-        return
-      }
-      // Chunks of 200 keep requests small and limit blast radius on failure.
-      for (let i = 0; i < items.length; i += 200) {
-        const chunk = items.slice(i, i + 200)
-        const payload = chunk.map(({ id, amount, source, dhikr, groupId, createdAt }) => ({
-          id,
-          amount,
-          source,
-          dhikr: dhikr || '',
-          groupId: groupId || null,
-          createdAt
-        }))
-        try {
-          const res = await api.increments(userId, payload)
-          // Server has durably recorded them (applied OR duplicate — both
-          // mean "done"): remove locally, then reconcile authoritative
-          // totals + pending in ONE batched update (no double-count frame).
-          await qRemove(payload.map((p) => p.id))
-          const newPending = await qSums()
-          setStats((s) => ({ ...s, daily: res.daily, lifetime: res.lifetime }))
-          setPending(newPending)
-          setLastSync(Date.now())
-          setSyncError(null)
-        } catch (err) {
-          if (err.status && err.status < 500 && err.status !== 429) {
-            // Permanent client-side problem with these items: retry each one
-            // individually, park only the specific poison item so one bad
-            // record never blocks the rest of the queue (zero data loss).
-            let lastRes = null
-            let retryableErr = null
-            for (const p of payload) {
-              try {
-                const res = await api.increments(userId, [p])
-                await qRemove([p.id])
-                lastRes = res
-              } catch (inner) {
-                if (inner.status && inner.status < 500 && inner.status !== 429) {
-                  const prev = (await qAll()).find((x) => x.id === p.id)
-                  const attempts = (prev?.attempts || 0) + 1
-                  await qUpdate(p.id, { attempts, parked: attempts >= MAX_ATTEMPTS })
-                } else {
-                  // retryable — stop this chunk, keep the rest of the queue
-                  retryableErr = inner.message
-                  break
-                }
-              }
-            }
-            if (lastRes) {
-              const newPending = await qSums()
-              setStats((s) => ({ ...s, daily: lastRes.daily, lifetime: lastRes.lifetime }))
-              setPending(newPending)
-              setLastSync(Date.now())
-            }
-            setSyncError(retryableErr)
-          } else {
-            // Network / 429 / 5xx: keep everything, retry on interval.
-            setSyncError(err.message)
-            break
-          }
-        }
-      }
-    } catch (err) {
-      setSyncError(err.message)
-    } finally {
-      flushing.current = false
-      setSyncing(false)
-      await recomputePending()
-    }
-  }, [userId, recomputePending])
+  // StrictMode runs cleanup then re-runs effects in development; resume()
+  // makes that cycle safe instead of leaving a dead engine behind.
+  useEffect(() => {
+    engine.resume()
+    return () => engine.dispose()
+  }, [engine])
 
-  const scheduleFlush = useCallback(() => {
-    if (flushTimer.current) clearTimeout(flushTimer.current)
-    flushTimer.current = setTimeout(() => {
-      flushTimer.current = null
-      flush()
-    }, FLUSH_DEBOUNCE_MS)
-  }, [flush])
+  // User-initiated sync: ignores backoff so "Sync now" always tries.
+  const flush = useCallback(() => engine.flush({ force: true }), [engine])
 
-  // ── tap: optimistic increment → durable queue → sync ────────
+  // ── tap: durable queue first, then debounced sync ───────────
   const tap = useCallback(
     async ({ source = 'counter', amount, dhikr = '', groupId } = {}) => {
       const step = amount ?? prefsRef.current.step ?? 1
       const clamped = Math.min(500, Math.max(1, Math.round(step)))
       const item = {
-        id: crypto.randomUUID(),
+        id: crypto.randomUUID(), // idempotency key, reused on every retry
+        ownerId: userId, // local queue partition; never sent as server identity
         amount: clamped,
         source,
         dhikr,
@@ -173,29 +170,34 @@ export function AppProvider({ children }) {
         attempts: 0,
         parked: false
       }
-      // 1. Optimistic: pending (queue) reflects the tap before any I/O.
-      //    Display total = server stats + pending, so it is correct both
-      //    in-session AND after a reload before the queue flushes.
-      setPending((p) => ({
-        ...p,
-        daily: p.daily + clamped,
-        lifetime: p.lifetime + clamped,
-        count: p.count + 1
-      }))
-      // 2. Durable: written to IndexedDB before we ack the tap.
+      // Durable first; the display is then read back from the queue so a
+      // tap is never shown twice or dropped by a racing flush.
       try {
         await qEnqueue(item)
       } catch {
-        setSyncError('Local queue unavailable — tap may not persist')
+        setActionError('Local storage unavailable — this tap was not recorded')
+        return
       }
-      // 3. Sync (debounced batch).
-      scheduleFlush()
+      await engine.refresh()
+      engine.schedule()
     },
-    [scheduleFlush]
+    [engine, userId]
   )
 
   // ── initial load ────────────────────────────────────────────
   const bootstrap = useCallback(async () => {
+    if (!session?.token) {
+      // Guest mode is local-only. Historical anonymous rows remain untouched
+      // on the server and the local queue is never uploaded to another account.
+      setProfile(null)
+      setGroups([])
+      setCommunity(null)
+      setStats({ daily: 0, lifetime: 0, currentStreak: 0, bestStreak: 0, series: [] })
+      setLoadError(null)
+      setReady(true)
+      await engine.refresh()
+      return
+    }
     try {
       const data = await api.bootstrap(userId)
       setProfile(data.profile)
@@ -209,78 +211,83 @@ export function AppProvider({ children }) {
     } finally {
       setReady(true)
     }
-    await recomputePending()
-  }, [userId, recomputePending])
+    await engine.refresh()
+  }, [userId, engine, session?.token])
 
   useEffect(() => {
-    bootstrap()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    bootstrap().then(() => engine.flush()) // resume only this identity's queued items
+  }, [bootstrap, engine])
 
-  // ── connectivity listeners ──────────────────────────────────
+  // ── connectivity + backstop ticks ───────────────────────────
+  const pendingRef = useRef(false)
+  pendingRef.current = pending.count > 0
+
   useEffect(() => {
-    const on = () => {
+    const onOnline = () => {
       setOnline(true)
-      flush()
+      engine.flush({ force: true }) // connectivity returned: retry now
     }
-    const off = () => setOnline(false)
+    const onOffline = () => setOnline(false)
     const onVisible = () => {
-      if (document.visibilityState === 'visible') flush()
+      if (document.visibilityState === 'visible') engine.flush()
     }
-    window.addEventListener('online', on)
-    window.addEventListener('offline', off)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
     document.addEventListener('visibilitychange', onVisible)
     const interval = setInterval(() => {
-      if (pendingRefHasItems.current) flush()
-    }, FLUSH_INTERVAL_MS)
+      if (pendingRef.current) engine.flush()
+    }, SAFETY_TICK_MS)
     return () => {
-      window.removeEventListener('online', on)
-      window.removeEventListener('offline', off)
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
       document.removeEventListener('visibilitychange', onVisible)
       clearInterval(interval)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flush])
+  }, [engine])
 
-  const pendingRefHasItems = useRef(false)
-  pendingRefHasItems.current = pending.count > 0
+  const retryParked = useCallback(() => engine.retryParked(), [engine])
+  // Re-read the queue after a restore or other out-of-band change.
+  const refreshQueue = useCallback(() => engine.refresh(), [engine])
 
   // ── profile / settings writers (optimistic + server confirm) ─
   const saveProfile = useCallback(
     async (next) => {
       setProfile((p) => ({ ...(p || {}), ...next }))
+      if (!session?.token) return true
       try {
         const res = await api.saveProfile(userId, next)
         setProfile(res.profile)
         return true
       } catch (err) {
-        setSyncError(err.message)
+        setActionError(err.message)
         return false
       }
     },
-    [userId]
+    [userId, Boolean(session?.token)]
   )
 
   const savePrefs = useCallback(
     async (next) => {
       const merged = { ...prefsRef.current, ...next }
       setPrefs(merged)
+      if (!session?.token) return true
       try {
         const res = await api.saveSettings(userId, merged)
         setPrefs({ ...DEFAULT_PREFS, ...res.prefs })
         return true
       } catch (err) {
-        setSyncError(err.message)
+        setActionError(err.message)
         // Re-sync truth from server on rejection.
         bootstrap()
         return false
       }
     },
-    [userId, bootstrap]
+    [userId, bootstrap, Boolean(session?.token)]
   )
 
   // ── group actions ───────────────────────────────────────────
   const refreshGroups = useCallback(async () => {
+    if (!session?.token) return
     try {
       const data = await api.bootstrap(userId)
       setGroups(data.groups)
@@ -288,7 +295,7 @@ export function AppProvider({ children }) {
     } catch {
       /* offline — keep current view */
     }
-  }, [userId])
+  }, [userId, Boolean(session?.token)])
 
   const createGroup = useCallback(
     async (name, goal) => {
@@ -332,16 +339,73 @@ export function AppProvider({ children }) {
   )
 
   const refreshCommunity = useCallback(async () => {
+    if (!session?.token) return
     try {
       setCommunity(await api.community())
     } catch {
       /* offline */
     }
+  }, [Boolean(session?.token)])
+
+  // Compatibility surface: `syncing`, `syncError`, `lastSync` keep their
+  // meaning for existing screens; `syncState` carries the full picture.
+  const syncing = syncState.busy
+  const syncError = syncState.lastError || actionError || null
+  const lastSync = syncState.lastSyncAt
+
+  // ── accounts ────────────────────────────────────────────────
+  // Registration starts a fresh server identity. Guest counters and queued
+  // anonymous records stay device-local and are never moved to this account.
+  const signIn = useCallback(
+    async (mode, email, password) => {
+      const r =
+        mode === 'register'
+          ? await api.register(email, password)
+          : await api.login(email, password)
+      const next = { token: r.token, userId: r.userId, email: r.email, expiresAt: r.expiresAt }
+      saveSession(next)
+      setSession(next)
+      return next
+    },
+    []
+  )
+
+  // Sign-out is refused while contributions are unsynced: they would otherwise
+  // be attributed to whoever signs in next on this device.
+  const signOut = useCallback(async () => {
+    if ((pending.count ?? 0) > 0) throw new Error('PENDING_SYNC')
+    try {
+      await api.logout()
+    } catch {
+      /* already revoked or unreachable: clearing locally is still correct */
+    }
+    saveSession(null)
+    setSession(null)
+  }, [pending.count])
+
+  const signOutEverywhere = useCallback(async () => {
+    if ((pending.count ?? 0) > 0) throw new Error('PENDING_SYNC')
+    try {
+      await api.logoutAll()
+    } catch {
+      /* local session is cleared regardless */
+    }
+    saveSession(null)
+    setSession(null)
+  }, [pending.count])
+
+  const changePassword = useCallback((currentPassword, newPassword) => {
+    return api.changePassword(currentPassword, newPassword)
   }, [])
 
   const value = useMemo(
     () => ({
       userId,
+      session,
+      signIn,
+      signOut,
+      signOutEverywhere,
+      changePassword,
       ready,
       loadError,
       profile,
@@ -351,11 +415,15 @@ export function AppProvider({ children }) {
       groups,
       online,
       pending,
+      syncState,
+      syncStatus: syncState.status,
       lastSync,
       syncing,
       syncError,
       tap,
       flush,
+      retryParked,
+      refreshQueue,
       bootstrap,
       saveProfile,
       savePrefs,
@@ -367,10 +435,11 @@ export function AppProvider({ children }) {
       refreshGroups
     }),
     [
-      userId, ready, loadError, profile, prefs, stats, community, groups,
-      online, pending, lastSync, syncing, syncError, tap, flush, bootstrap,
-      saveProfile, savePrefs, createGroup, joinGroup, leaveGroup, loadGroup,
-      refreshCommunity, refreshGroups
+      userId, session, signIn, signOut, signOutEverywhere, changePassword,
+      ready, loadError, profile, prefs, stats, community, groups,
+      online, pending, syncState, lastSync, syncing, syncError, tap, flush,
+      retryParked, refreshQueue, bootstrap, saveProfile, savePrefs, createGroup, joinGroup,
+      leaveGroup, loadGroup, refreshCommunity, refreshGroups
     ]
   )
 

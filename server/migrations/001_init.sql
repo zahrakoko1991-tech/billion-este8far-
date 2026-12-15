@@ -1,4 +1,4 @@
--- 001_init.sql — ROYAL ISTIGHFAR foundational schema
+-- 001_init.sql — BILLION ESTE8FAR foundational schema
 -- Non-destructive: every statement is IF NOT EXISTS / INSERT OR IGNORE,
 -- so re-running against an existing database never drops or rewrites data.
 -- Applied inside a transaction by scripts/migrate.mjs; do NOT add BEGIN/COMMIT here.
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   id              TEXT PRIMARY KEY,
   display_name    TEXT NOT NULL DEFAULT '',
   nickname        TEXT NOT NULL DEFAULT '',
-  privacy_mode    INTEGER NOT NULL DEFAULT 1
+  privacy_mode    INTEGER NOT NULL DEFAULT 0
                   CHECK (privacy_mode BETWEEN 0 AND 2),
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL

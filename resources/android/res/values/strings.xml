@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BILLION ESTE8FAR</string>
+    <string name="title_activity_main">BILLION ESTE8FAR</string>
+    <string name="package_name">com.zahrakoko.billioneste8far</string>
+    <string name="custom_url_scheme">com.zahrakoko.billioneste8far</string>
+</resources>
